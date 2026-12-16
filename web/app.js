@@ -1,27 +1,24 @@
 // MotionLite Studio Application Controller
 
 (() => {
-  const { evalCubicBezier, getPropValue, evaluateLayerProps, getWorldMatrix, renderScene } = window.MotionEngine;
+  const { evaluateLayerProps, getWorldMatrix, renderScene } = window.MotionEngine;
 
-  let project = createDefaultProject();
-  let selectedLayerId = project.layers[0]?.id || null;
+  let project = createDefaultProject({ empty: true, bgColor: "#000000" });
+  let selectedLayerId = null;
   let currentTime = 0;
   let isPlaying = false;
   let isLooping = true;
   let showGuides = true;
   let pxPerSec = 110;
-  let mediaCache = {}; // mediaId -> HTMLImageElement | HTMLVideoElement | { dataUrl, type }
+  let mediaCache = {};
 
-  // Viewport pan/zoom
   let viewScale = 1;
   let viewOffsetX = 0;
   let viewOffsetY = 0;
 
-  // Undo/Redo
   const undoStack = [];
   const redoStack = [];
 
-  // DOM refs
   const previewCanvas = document.getElementById("previewCanvas");
   const overlayCanvas = document.getElementById("overlayCanvas");
   const pCtx = previewCanvas.getContext("2d");
@@ -40,132 +37,15 @@
   }
 
   function createDefaultProject(opts = {}) {
-    const width = opts.width || 1080;
-    const height = opts.height || 1920;
-    const fps = opts.fps || 24;
-    const duration = opts.duration || 5;
-    const bgColor = opts.bgColor || "#1a0509";
-    const name = opts.name || "Untitled Motion";
-
-    const nullId = uid();
-    const shapeId = uid();
-    const textId = uid();
-
     return {
-      name,
-      width,
-      height,
-      fps,
-      duration,
-      bgColor,
+      name: opts.name || "Untitled Motion",
+      width: opts.width || 1080,
+      height: opts.height || 1920,
+      fps: opts.fps || 24,
+      duration: opts.duration || 5,
+      bgColor: opts.bgColor || "#000000",
       media: {},
-      layers: opts.empty
-        ? []
-        : [
-            {
-              id: textId,
-              name: "Title Layer",
-              type: "text",
-              visible: true,
-              parentId: nullId,
-              start: 0,
-              end: duration,
-              x: 0,
-              y: -30,
-              scaleX: 1,
-              scaleY: 1,
-              rotation: 0,
-              opacity: 100,
-              anchorX: 0,
-              anchorY: 0,
-              blur: 0,
-              brightness: 100,
-              contrast: 100,
-              saturate: 100,
-              hue: 0,
-              shadowBlur: 24,
-              shadowColor: "#e11d48",
-              blendMode: "source-over",
-              text: "MOTION\nLITE",
-              fontFamily: "Inter, Segoe UI, sans-serif",
-              fontSize: 110,
-              fontWeight: "800",
-              textColor: "#ffffff",
-              letterSpacing: 8,
-              textAlign: "center",
-              keyframes: {
-                opacity: [
-                  { time: 0, value: 0, bezier: [0.16, 1, 0.3, 1] },
-                  { time: 0.7, value: 100, bezier: [0.42, 0, 0.58, 1] },
-                ],
-              },
-            },
-            {
-              id: shapeId,
-              name: "Crimson Frame",
-              type: "shape",
-              shapeType: "rect",
-              visible: true,
-              parentId: nullId,
-              start: 0,
-              end: duration,
-              width: 560,
-              height: 560,
-              cornerRadius: 48,
-              fill: "#2a0811",
-              stroke: "#e11d48",
-              strokeWidth: 8,
-              x: 0,
-              y: 0,
-              scaleX: 1,
-              scaleY: 1,
-              rotation: 0,
-              opacity: 100,
-              anchorX: 0,
-              anchorY: 0,
-              blur: 0,
-              brightness: 100,
-              contrast: 100,
-              saturate: 100,
-              hue: 0,
-              shadowBlur: 40,
-              shadowColor: "#e11d48",
-              blendMode: "source-over",
-              keyframes: {
-                rotation: [
-                  { time: 0, value: -18, bezier: [0.34, 1.56, 0.64, 1] },
-                  { time: 1.4, value: 0, bezier: [0.42, 0, 0.58, 1] },
-                ],
-              },
-            },
-            {
-              id: nullId,
-              name: "Master Rig (Null)",
-              type: "null",
-              visible: true,
-              parentId: "",
-              start: 0,
-              end: duration,
-              x: 0,
-              y: 0,
-              scaleX: 1,
-              scaleY: 1,
-              rotation: 0,
-              opacity: 100,
-              anchorX: 0,
-              anchorY: 0,
-              keyframes: {
-                scaleX: [
-                  { time: 0, value: 0.72, bezier: [0.16, 1, 0.3, 1] },
-                  { time: 1.2, value: 1.0, bezier: [0.42, 0, 0.58, 1] },
-                ],
-                scaleY: [
-                  { time: 0, value: 0.72, bezier: [0.16, 1, 0.3, 1] },
-                  { time: 1.2, value: 1.0, bezier: [0.42, 0, 0.58, 1] },
-                ],
-              },
-            },
-          ],
+      layers: [],
     };
   }
 
@@ -207,6 +87,7 @@
 
   function fitViewport() {
     const box = document.getElementById("viewportContainer").getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return;
     previewCanvas.width = box.width;
     previewCanvas.height = box.height;
     overlayCanvas.width = box.width;
@@ -223,12 +104,10 @@
     const ch = previewCanvas.height;
     pCtx.clearRect(0, 0, cw, ch);
 
-    // Render composition into offscreen or transformed canvas
     pCtx.save();
     pCtx.translate(viewOffsetX - (project.width * viewScale) / 2, viewOffsetY - (project.height * viewScale) / 2);
     pCtx.scale(viewScale, viewScale);
 
-    // Clip to composition bounds
     pCtx.beginPath();
     pCtx.rect(0, 0, project.width, project.height);
     pCtx.clip();
@@ -249,12 +128,10 @@
     const compW = project.width * viewScale;
     const compH = project.height * viewScale;
 
-    // Composition border
     oCtx.strokeStyle = "#2f2f3d";
     oCtx.lineWidth = 1;
     oCtx.strokeRect(compLeft, compTop, compW, compH);
 
-    // Safe margin & center crosshairs
     if (showGuides) {
       oCtx.save();
       oCtx.strokeStyle = "rgba(255,255,255,0.12)";
@@ -272,17 +149,13 @@
       oCtx.restore();
     }
 
-    // Selected layer gizmo
     const layer = getSelectedLayer();
     if (!layer || currentTime < layer.start || currentTime > layer.end) return;
 
     const m = getWorldMatrix(layer, project, currentTime);
     const toScreen = (lx, ly) => {
       const pt = m.transformPoint(new DOMPoint(lx, ly));
-      return {
-        x: viewOffsetX + pt.x * viewScale,
-        y: viewOffsetY + pt.y * viewScale,
-      };
+      return { x: viewOffsetX + pt.x * viewScale, y: viewOffsetY + pt.y * viewScale };
     };
 
     if (layer.type === "null" || layer.type === "camera") {
@@ -320,7 +193,6 @@
     oCtx.closePath();
     oCtx.stroke();
 
-    // Rotation stem
     oCtx.beginPath();
     oCtx.moveTo(topMid.x, topMid.y);
     oCtx.lineTo(rotHandle.x, rotHandle.y);
@@ -341,9 +213,7 @@
   }
 
   function getLayerBounds(layer) {
-    if (layer.type === "shape") {
-      return { w: layer.width || 240, h: layer.height || 240 };
-    }
+    if (layer.type === "shape") return { w: layer.width || 240, h: layer.height || 240 };
     if (layer.type === "text") {
       const size = layer.fontSize || 72;
       const lines = (layer.text || "").split("\n");
@@ -356,7 +226,121 @@
     return { w: 120, h: 120 };
   }
 
-  // TIMELINE & LAYER LIST RENDERING
+  // RESIZABLE PANELS + PERSISTENCE
+  function initSplitters() {
+    const panelLeft = document.getElementById("panelLeft");
+    const panelRight = document.getElementById("panelRight");
+    const timelineArea = document.getElementById("timelineArea");
+
+    const saved = JSON.parse(localStorage.getItem("motionlite_layout") || "{}");
+    if (saved.leftW) panelLeft.style.width = saved.leftW + "px";
+    if (saved.rightW) panelRight.style.width = saved.rightW + "px";
+    if (saved.timelineH) timelineArea.style.height = saved.timelineH + "px";
+
+    const saveLayout = () => {
+      localStorage.setItem(
+        "motionlite_layout",
+        JSON.stringify({
+          leftW: panelLeft.getBoundingClientRect().width,
+          rightW: panelRight.getBoundingClientRect().width,
+          timelineH: timelineArea.getBoundingClientRect().height,
+        })
+      );
+    };
+
+    function bindColSplitter(el, targetPanel, isLeft) {
+      el.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        el.classList.add("active");
+        const startX = e.clientX;
+        const startW = targetPanel.getBoundingClientRect().width;
+        const onMove = (me) => {
+          const dx = me.clientX - startX;
+          const nextW = isLeft ? startW + dx : startW - dx;
+          targetPanel.style.width = Math.max(170, Math.min(500, nextW)) + "px";
+          fitViewport();
+        };
+        const onUp = () => {
+          el.classList.remove("active");
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          saveLayout();
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+    }
+
+    bindColSplitter(document.getElementById("splitterLeft"), panelLeft, true);
+    bindColSplitter(document.getElementById("splitterRight"), panelRight, false);
+
+    const sBottom = document.getElementById("splitterBottom");
+    sBottom.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      sBottom.classList.add("active");
+      const startY = e.clientY;
+      const startH = timelineArea.getBoundingClientRect().height;
+      const onMove = (me) => {
+        const dy = startY - me.clientY;
+        timelineArea.style.height = Math.max(120, Math.min(480, startH + dy)) + "px";
+        fitViewport();
+      };
+      const onUp = () => {
+        sBottom.classList.remove("active");
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        saveLayout();
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+  }
+
+  // UI THEME CUSTOMIZER
+  const THEME_PRESETS = {
+    crimson: { accent: "#e11d48", panel: "#121217", bg: "#0b0b0e", surface: "#18181f" },
+    oled: { accent: "#e11d48", panel: "#050507", bg: "#000000", surface: "#0e0e13" },
+    capcut: { accent: "#06b6d4", panel: "#111318", bg: "#090a0d", surface: "#181c24" },
+    alight: { accent: "#8b5cf6", panel: "#12101a", bg: "#0a0910", surface: "#1b1827" },
+    emerald: { accent: "#10b981", panel: "#0e1513", bg: "#080c0b", surface: "#15201d" },
+    mono: { accent: "#71717a", panel: "#121212", bg: "#090909", surface: "#1c1c1c" },
+  };
+
+  function hexToRgba(hex, alpha) {
+    const clean = hex.replace("#", "");
+    const r = parseInt(clean.slice(0, 2), 16) || 225;
+    const g = parseInt(clean.slice(2, 4), 16) || 29;
+    const b = parseInt(clean.slice(4, 6), 16) || 72;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function applyTheme(t, save = true) {
+    const root = document.documentElement.style;
+    root.setProperty("--accent", t.accent);
+    root.setProperty("--accent-hover", t.accent);
+    root.setProperty("--accent-soft", hexToRgba(t.accent, 0.18));
+    root.setProperty("--bg-panel", t.panel);
+    root.setProperty("--bg-root", t.bg);
+    root.setProperty("--bg-surface", t.surface);
+
+    document.getElementById("uiAccentColor").value = t.accent;
+    document.getElementById("uiPanelColor").value = t.panel;
+    document.getElementById("uiBgColor").value = t.bg;
+    document.getElementById("uiSurfaceColor").value = t.surface;
+
+    if (save) localStorage.setItem("motionlite_theme", JSON.stringify(t));
+  }
+
+  function initTheme() {
+    const saved = localStorage.getItem("motionlite_theme");
+    if (saved) {
+      try {
+        applyTheme(JSON.parse(saved), false);
+      } catch {}
+    }
+  }
+
+  // TIMELINE & LAYER LIST
   function refreshLayerList() {
     layerListEl.innerHTML = "";
     const colorMap = {
@@ -401,12 +385,11 @@
     const totalW = Math.max(timelineTracksWrap.clientWidth, project.duration * pxPerSec + 80);
     timelineTracksEl.style.width = totalW + "px";
 
-    // Ruler
     rulerCanvas.width = timelineTracksWrap.clientWidth;
     rulerCanvas.height = 26;
     const scrollX = timelineTracksWrap.scrollLeft;
     rCtx.clearRect(0, 0, rulerCanvas.width, 26);
-    rCtx.fillStyle = "#121217";
+    rCtx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--bg-panel") || "#121217";
     rCtx.fillRect(0, 0, rulerCanvas.width, 26);
     rCtx.strokeStyle = "#323242";
     rCtx.fillStyle = "#8b8b9e";
@@ -421,12 +404,9 @@
       rCtx.moveTo(x, isMajor ? 8 : 16);
       rCtx.lineTo(x, 26);
       rCtx.stroke();
-      if (isMajor) {
-        rCtx.fillText(`${Math.round(t)}s`, x + 3, 13);
-      }
+      if (isMajor) rCtx.fillText(`${Math.round(t)}s`, x + 3, 13);
     }
 
-    // Labels & Tracks
     timelineLabelsEl.innerHTML = "";
     timelineTracksEl.innerHTML = "";
 
@@ -451,7 +431,6 @@
       hRight.className = "tl-handle right";
       bar.append(hLeft, hRight);
 
-      // Drag bar / trim
       bar.addEventListener("mousedown", (e) => {
         e.stopPropagation();
         selectLayer(layer.id);
@@ -483,7 +462,6 @@
         window.addEventListener("mouseup", onUp);
       });
 
-      // Keyframe diamonds
       const allKfTimes = new Set();
       Object.values(layer.keyframes || {}).forEach((arr) => {
         arr.forEach((kf) => allKfTimes.add(Number(kf.time.toFixed(3))));
@@ -516,14 +494,11 @@
 
   function seekTo(sec) {
     currentTime = Math.max(0, Math.min(project.duration, sec));
-    // Sync video elements
     project.layers.forEach((l) => {
       if (l.type === "video" && mediaCache[l.mediaId]) {
         const vid = mediaCache[l.mediaId];
         const localT = Math.max(0, currentTime - l.start);
-        if (Math.abs(vid.currentTime - localT) > 0.04) {
-          vid.currentTime = localT;
-        }
+        if (Math.abs(vid.currentTime - localT) > 0.04) vid.currentTime = localT;
       }
     });
     updatePlayheadUI();
@@ -531,7 +506,6 @@
     renderFrame();
   }
 
-  // INSPECTOR
   function selectLayer(id) {
     selectedLayerId = id;
     refreshLayerList();
@@ -554,8 +528,9 @@
 
     document.getElementById("propName").value = layer.name || "";
     document.getElementById("propBlend").value = layer.blendMode || "source-over";
+    document.getElementById("propFlipH").checked = !!layer.flipH;
+    document.getElementById("propFlipV").checked = !!layer.flipV;
 
-    // Parent dropdown (exclude self)
     const parentSel = document.getElementById("propParent");
     parentSel.innerHTML = `<option value="">None (World)</option>`;
     project.layers.forEach((other) => {
@@ -568,7 +543,6 @@
     });
     parentSel.value = layer.parentId || "";
 
-    // Sub-panes
     document.getElementById("shapeProps").classList.toggle("hidden", layer.type !== "shape");
     document.getElementById("textProps").classList.toggle("hidden", layer.type !== "text");
     document.getElementById("cameraProps").classList.toggle("hidden", layer.type !== "camera");
@@ -595,12 +569,24 @@
 
     document.getElementById("propAnchorX").value = layer.anchorX || 0;
     document.getElementById("propAnchorY").value = layer.anchorY || 0;
+    document.getElementById("propFilterPreset").value = layer.filterPreset || "none";
+    document.getElementById("propFilterIntensity").value = layer.filterIntensity ?? 100;
     document.getElementById("propBrightness").value = layer.brightness ?? 100;
     document.getElementById("propContrast").value = layer.contrast ?? 100;
     document.getElementById("propSaturate").value = layer.saturate ?? 100;
     document.getElementById("propHue").value = layer.hue ?? 0;
     document.getElementById("propShadowBlur").value = layer.shadowBlur || 0;
     document.getElementById("propShadowColor").value = layer.shadowColor || "#e11d48";
+    document.getElementById("propRgbSplit").value = layer.rgbSplit || 0;
+    document.getElementById("propGlitch").value = layer.glitch || 0;
+    document.getElementById("propVignette").value = layer.vignette || 0;
+    document.getElementById("propGrain").value = layer.grain || 0;
+    document.getElementById("propPixelate").value = layer.pixelate || 0;
+
+    document.getElementById("propTransInType").value = layer.transInType || "none";
+    document.getElementById("propTransInDur").value = layer.transInDur ?? 0.5;
+    document.getElementById("propTransOutType").value = layer.transOutType || "none";
+    document.getElementById("propTransOutDur").value = layer.transOutDur ?? 0.5;
 
     refreshInspectorValues();
     refreshGraphEditor();
@@ -636,9 +622,8 @@
     const kfs = layer.keyframes && layer.keyframes[prop];
     if (kfs && kfs.length > 0) {
       const existing = kfs.find((k) => Math.abs(k.time - localT) < 0.03);
-      if (existing) {
-        existing.value = val;
-      } else {
+      if (existing) existing.value = val;
+      else {
         kfs.push({ time: localT, value: val, bezier: [0.42, 0, 0.58, 1] });
         kfs.sort((a, b) => a.time - b.time);
       }
@@ -660,9 +645,8 @@
     const localT = Math.max(0, currentTime - layer.start);
     const idx = kfs.findIndex((k) => Math.abs(k.time - localT) < 0.03);
 
-    if (idx >= 0) {
-      kfs.splice(idx, 1);
-    } else {
+    if (idx >= 0) kfs.splice(idx, 1);
+    else {
       const curVal = evaluateLayerProps(layer, currentTime)[prop];
       kfs.push({ time: localT, value: curVal, bezier: [0.42, 0, 0.58, 1] });
       kfs.sort((a, b) => a.time - b.time);
@@ -672,19 +656,14 @@
     refreshGraphEditor();
   }
 
-  // BEZIER GRAPH SYNC
   function getActiveSegmentKf() {
     const layer = getSelectedLayer();
     const prop = document.getElementById("graphPropSelect").value;
-    if (!layer || !layer.keyframes || !layer.keyframes[prop] || layer.keyframes[prop].length < 2) {
-      return null;
-    }
+    if (!layer || !layer.keyframes || !layer.keyframes[prop] || layer.keyframes[prop].length < 2) return null;
     const kfs = layer.keyframes[prop];
     const localT = currentTime - layer.start;
     for (let i = 0; i < kfs.length - 1; i++) {
-      if (localT >= kfs[i].time - 0.01 && localT <= kfs[i + 1].time + 0.01) {
-        return kfs[i];
-      }
+      if (localT >= kfs[i].time - 0.01 && localT <= kfs[i + 1].time + 0.01) return kfs[i];
     }
     return kfs[0];
   }
@@ -704,7 +683,6 @@
       `cubic-bezier(${bz.map((n) => n.toFixed(2)).join(", ")})`;
   }
 
-  // ADD LAYERS
   function addLayer(type, extra = {}) {
     pushUndo();
     const base = {
@@ -732,6 +710,10 @@
       opacity: 100,
       anchorX: 0,
       anchorY: 0,
+      flipH: false,
+      flipV: false,
+      filterPreset: "none",
+      filterIntensity: 100,
       blur: 0,
       brightness: 100,
       contrast: 100,
@@ -739,6 +721,15 @@
       hue: 0,
       shadowBlur: 0,
       shadowColor: "#e11d48",
+      rgbSplit: 0,
+      glitch: 0,
+      vignette: 0,
+      grain: 0,
+      pixelate: 0,
+      transInType: "none",
+      transInDur: 0.5,
+      transOutType: "none",
+      transOutDur: 0.5,
       blendMode: "source-over",
       keyframes: {},
       ...extra,
@@ -792,7 +783,6 @@
     });
   }
 
-  // PLAYBACK LOOP
   let lastTick = 0;
   function tick(ts) {
     if (!isPlaying) return;
@@ -800,7 +790,6 @@
     const dt = (ts - lastTick) / 1000;
     lastTick = ts;
 
-    // Quantize to project FPS if playing
     let next = currentTime + dt;
     if (next > project.duration) {
       if (isLooping) next = 0;
@@ -822,7 +811,7 @@
     }
   }
 
-  // VIEWPORT INTERACTION (SELECT, DRAG, SCALE, ROTATE)
+  // VIEWPORT INTERACTION
   let vpDrag = null;
   overlayCanvas.addEventListener("mousedown", (e) => {
     const rect = overlayCanvas.getBoundingClientRect();
@@ -847,12 +836,7 @@
         pushUndo();
         const center = toScreen(0, 0);
         const startAngle = Math.atan2(sy - center.y, sx - center.x);
-        vpDrag = {
-          mode: "rotate",
-          center,
-          startAngle,
-          origRot: evaluateLayerProps(layer, currentTime).rotation,
-        };
+        vpDrag = { mode: "rotate", center, startAngle, origRot: evaluateLayerProps(layer, currentTime).rotation };
         return;
       }
 
@@ -867,7 +851,6 @@
       }
     }
 
-    // Hit test layers top-to-bottom
     const compX = (sx - viewOffsetX) / viewScale;
     const compY = (sy - viewOffsetY) / viewScale;
     let hit = null;
@@ -936,7 +919,6 @@
     }
   });
 
-  // TIMELINE SCRUBBING
   const rulerWrap = document.getElementById("timelineRulerWrap");
   let scrubbing = false;
   function scrubAt(clientX) {
@@ -955,7 +937,6 @@
     scrubbing = false;
   });
 
-  // WIRE UI EVENTS
   function bindUI() {
     window.BezierGraphEditor.init(document.getElementById("bezierCanvas"), (bz) => {
       const kf = getActiveSegmentKf();
@@ -967,7 +948,7 @@
       }
     });
 
-    document.querySelectorAll(".preset-btn").forEach((btn) => {
+    document.querySelectorAll(".preset-btn:not(.theme-preset)").forEach((btn) => {
       btn.onclick = () => {
         const bz = btn.dataset.bezier.split(",").map(Number);
         const kf = getActiveSegmentKf();
@@ -1051,7 +1032,6 @@
       e.target.value = "";
     };
 
-    // Inspector inputs
     document.getElementById("propName").oninput = (e) => {
       const l = getSelectedLayer();
       if (l) {
@@ -1073,6 +1053,22 @@
       if (l) {
         pushUndo();
         l.blendMode = e.target.value;
+        renderFrame();
+      }
+    };
+    document.getElementById("propFlipH").onchange = (e) => {
+      const l = getSelectedLayer();
+      if (l) {
+        pushUndo();
+        l.flipH = e.target.checked;
+        renderFrame();
+      }
+    };
+    document.getElementById("propFlipV").onchange = (e) => {
+      const l = getSelectedLayer();
+      if (l) {
+        pushUndo();
+        l.flipV = e.target.checked;
         renderFrame();
       }
     };
@@ -1115,24 +1111,35 @@
       ["propLetterSpacing", "letterSpacing", parseFloat],
       ["propTextAlign", "textAlign", String],
       ["propCameraShake", "cameraShake", parseFloat],
+      ["propFilterPreset", "filterPreset", String],
+      ["propFilterIntensity", "filterIntensity", parseFloat],
       ["propBrightness", "brightness", parseFloat],
       ["propContrast", "contrast", parseFloat],
       ["propSaturate", "saturate", parseFloat],
       ["propHue", "hue", parseFloat],
       ["propShadowBlur", "shadowBlur", parseFloat],
       ["propShadowColor", "shadowColor", String],
+      ["propRgbSplit", "rgbSplit", parseFloat],
+      ["propGlitch", "glitch", parseFloat],
+      ["propVignette", "vignette", parseFloat],
+      ["propGrain", "grain", parseFloat],
+      ["propPixelate", "pixelate", parseFloat],
+      ["propTransInType", "transInType", String],
+      ["propTransInDur", "transInDur", parseFloat],
+      ["propTransOutType", "transOutType", String],
+      ["propTransOutDur", "transOutDur", parseFloat],
     ];
     directProps.forEach(([elId, prop, parser]) => {
       const el = document.getElementById(elId);
-      el.oninput = () => {
+      const evt = el.tagName === "SELECT" ? "change" : "input";
+      el.addEventListener(evt, () => {
         const l = getSelectedLayer();
         if (!l) return;
         l[prop] = parser(el.value);
         renderFrame();
-      };
+      });
     });
 
-    // Layer order / duplicate / delete / split
     document.getElementById("btnLayerUp").onclick = () => {
       const idx = project.layers.findIndex((l) => l.id === selectedLayerId);
       if (idx > 0) {
@@ -1153,7 +1160,6 @@
     document.getElementById("btnLayerDel").onclick = deleteSelected;
     document.getElementById("btnSplitLayer").onclick = splitSelected;
 
-    // Transport
     document.getElementById("btnPlayPause").onclick = () => togglePlay();
     document.getElementById("btnStart").onclick = () => seekTo(0);
     document.getElementById("btnPrevFrame").onclick = () => seekTo(currentTime - 1 / project.fps);
@@ -1178,7 +1184,35 @@
       project.name = e.target.value;
     };
 
-    // Modals: New Project
+    // Theme UI modal
+    document.getElementById("btnThemeUI").onclick = () => {
+      document.getElementById("themeModal").classList.remove("hidden");
+    };
+    document.getElementById("btnCloseTheme").onclick = () => {
+      document.getElementById("themeModal").classList.add("hidden");
+    };
+    document.querySelectorAll(".theme-preset").forEach((btn) => {
+      btn.onclick = () => applyTheme(THEME_PRESETS[btn.dataset.theme]);
+    });
+    ["uiAccentColor", "uiPanelColor", "uiBgColor", "uiSurfaceColor"].forEach((id) => {
+      document.getElementById(id).oninput = () => {
+        applyTheme({
+          accent: document.getElementById("uiAccentColor").value,
+          panel: document.getElementById("uiPanelColor").value,
+          bg: document.getElementById("uiBgColor").value,
+          surface: document.getElementById("uiSurfaceColor").value,
+        });
+      };
+    });
+    document.getElementById("btnResetLayout").onclick = () => {
+      localStorage.removeItem("motionlite_layout");
+      document.getElementById("panelLeft").style.width = "245px";
+      document.getElementById("panelRight").style.width = "300px";
+      document.getElementById("timelineArea").style.height = "220px";
+      fitViewport();
+    };
+
+    // New Project
     document.getElementById("btnNewProject").onclick = () => {
       document.getElementById("newProjectModal").classList.remove("hidden");
     };
@@ -1191,22 +1225,20 @@
       const dur = Math.max(1, Number(document.getElementById("newProjDur").value) || 5);
       const bg = document.getElementById("newProjBg").value;
       const name = document.getElementById("newProjName").value || "Untitled Motion";
-      project = createDefaultProject({ width: w, height: h, fps, duration: dur, bgColor: bg, name });
-      selectedLayerId = project.layers[0]?.id || null;
+      project = createDefaultProject({ empty: true, width: w, height: h, fps, duration: dur, bgColor: bg, name });
+      selectedLayerId = null;
       currentTime = 0;
       document.getElementById("newProjectModal").classList.add("hidden");
       refreshAll();
       fitViewport();
     };
 
-    // Save / Open
     document.getElementById("btnSaveProject").onclick = saveProject;
     document.getElementById("btnOpenProject").onclick = openProjectModal;
     document.getElementById("btnCloseOpen").onclick = () => {
       document.getElementById("openProjectModal").classList.add("hidden");
     };
 
-    // Export
     document.getElementById("btnExport").onclick = () => {
       document.getElementById("exportProgressBox").classList.add("hidden");
       document.getElementById("exportDoneBox").classList.add("hidden");
@@ -1221,7 +1253,6 @@
       fetch("/api/open-exports", { method: "POST" });
     };
 
-    // Keyboard shortcuts
     window.addEventListener("keydown", (e) => {
       if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
       if (e.code === "Space") {
@@ -1377,12 +1408,10 @@
 
     for (let i = 0; i < totalFrames; i++) {
       const t = i / project.fps;
-      // Sync videos if any
       for (const l of project.layers) {
         if (l.type === "video" && mediaCache[l.mediaId]) {
           const vid = mediaCache[l.mediaId];
-          const localT = Math.max(0, t - l.start);
-          vid.currentTime = localT;
+          vid.currentTime = Math.max(0, t - l.start);
           await new Promise((r) => {
             const done = () => {
               vid.removeEventListener("seeked", done);
@@ -1433,6 +1462,8 @@
   }
 
   async function init() {
+    initTheme();
+    initSplitters();
     bindUI();
     refreshAll();
     fitViewport();

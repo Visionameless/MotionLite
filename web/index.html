@@ -27,8 +27,9 @@
         <button id="btnUndo" class="btn btn-icon" title="Undo (Ctrl+Z)">↶</button>
         <button id="btnRedo" class="btn btn-icon" title="Redo (Ctrl+Y)">↷</button>
         <div class="divider-v"></div>
-        <button id="btnToggleGuides" class="btn btn-ghost" title="Safe Margin & Center Grid">Grid</button>
+        <button id="btnToggleGuides" class="btn btn-ghost active" title="Safe Margin & Center Grid">Grid</button>
         <button id="btnZoomFit" class="btn btn-ghost" title="Fit Viewport">Fit</button>
+        <button id="btnThemeUI" class="btn btn-ghost" title="Atur Warna & Tema UI">🎨 UI</button>
       </div>
 
       <div class="topbar-right">
@@ -40,7 +41,7 @@
     <!-- MAIN WORKSPACE -->
     <main class="workspace">
       <!-- LEFT: ADD LAYERS & LAYER STACK -->
-      <aside class="panel panel-left">
+      <aside id="panelLeft" class="panel panel-left">
         <div class="panel-header">
           <span>Add Layer</span>
         </div>
@@ -77,6 +78,8 @@
         <div id="layerList" class="layer-list"></div>
       </aside>
 
+      <div id="splitterLeft" class="splitter-v" title="Geser untuk ubah lebar panel kiri"></div>
+
       <!-- CENTER: VIEWPORT -->
       <section class="viewport-area">
         <div id="viewportContainer" class="viewport-container">
@@ -105,16 +108,19 @@
         </div>
       </section>
 
+      <div id="splitterRight" class="splitter-v" title="Geser untuk ubah lebar panel kanan"></div>
+
       <!-- RIGHT: INSPECTOR + BEZIER GRAPH -->
-      <aside class="panel panel-right">
+      <aside id="panelRight" class="panel panel-right">
         <div class="inspector-tabs">
           <button class="tab-btn active" data-tab="transform">Transform</button>
-          <button class="tab-btn" data-tab="style">Style & FX</button>
+          <button class="tab-btn" data-tab="style">Filter & FX</button>
+          <button class="tab-btn" data-tab="transition">Transition</button>
           <button class="tab-btn" data-tab="graph">Graph</button>
         </div>
 
         <div id="inspectorEmpty" class="inspector-empty">
-          Pilih layer di timeline atau viewport untuk mengedit transform, efek, dan kurva keyframe.
+          Kanvas masih kosong. Tambahkan Shape, Text, Image, atau Video di panel kiri untuk mulai mengedit.
         </div>
 
         <div id="inspectorContent" class="inspector-content hidden">
@@ -175,14 +181,18 @@
               <button class="kf-btn" data-kf="opacity" title="Toggle Keyframe">◆</button>
             </div>
 
-            <div class="section-title">Pivot / Anchor</div>
+            <div class="section-title">Pivot & Flip</div>
             <div class="row-2">
               <label>Anchor X <input id="propAnchorX" type="number" step="1" class="num-input" /></label>
               <label>Anchor Y <input id="propAnchorY" type="number" step="1" class="num-input" /></label>
             </div>
+            <div class="row-2">
+              <label class="check-row"><input id="propFlipH" type="checkbox" /> Flip Horizontal</label>
+              <label class="check-row"><input id="propFlipV" type="checkbox" /> Flip Vertical</label>
+            </div>
           </div>
 
-          <!-- TAB: STYLE & FX -->
+          <!-- TAB: FILTER & FX -->
           <div id="tab-style" class="tab-pane">
             <div id="shapeProps" class="sub-pane hidden">
               <div class="section-title">Shape</div>
@@ -250,7 +260,26 @@
               <label class="inline-row">Handheld Shake <input id="propCameraShake" type="number" min="0" max="50" step="0.5" class="num-input" /></label>
             </div>
 
-            <div class="section-title">Effects (GPU Filter)</div>
+            <div class="section-title">CapCut Filter Preset</div>
+            <div class="row-2">
+              <label>Preset
+                <select id="propFilterPreset" class="input-full">
+                  <option value="none">None (Original)</option>
+                  <option value="cinematic">Teal & Orange</option>
+                  <option value="vintage">Vintage Film</option>
+                  <option value="bw">B&W High Contrast</option>
+                  <option value="cyberpunk">Cyberpunk Neon</option>
+                  <option value="sunset">Warm Sunset</option>
+                  <option value="arctic">Cold Arctic</option>
+                  <option value="matte">Fade Matte</option>
+                  <option value="sepia">Sepia Retro</option>
+                  <option value="crimson">Crimson Noir</option>
+                </select>
+              </label>
+              <label>Intensity % <input id="propFilterIntensity" type="number" min="0" max="100" class="num-input" /></label>
+            </div>
+
+            <div class="section-title">Color & Blur</div>
             <div class="kf-row" data-prop="blur">
               <span class="prop-label">Blur (px)</span>
               <input id="propBlur" type="number" min="0" max="100" step="0.5" class="num-input" />
@@ -268,6 +297,65 @@
               <label>Glow/Shadow <input id="propShadowBlur" type="number" min="0" max="100" class="num-input" /></label>
               <label>Shadow Color <input id="propShadowColor" type="color" class="color-input" /></label>
             </div>
+
+            <div class="section-title">Special Effects (AM / CapCut)</div>
+            <div class="row-2">
+              <label>RGB Split (px) <input id="propRgbSplit" type="number" min="0" max="50" step="1" class="num-input" /></label>
+              <label>Glitch % <input id="propGlitch" type="number" min="0" max="100" step="1" class="num-input" /></label>
+            </div>
+            <div class="row-2">
+              <label>Vignette % <input id="propVignette" type="number" min="0" max="100" step="1" class="num-input" /></label>
+              <label>Film Grain % <input id="propGrain" type="number" min="0" max="100" step="1" class="num-input" /></label>
+            </div>
+            <label class="inline-row">Pixelate / Mosaic (px) <input id="propPixelate" type="number" min="0" max="60" step="1" class="num-input" /></label>
+          </div>
+
+          <!-- TAB: TRANSITION -->
+          <div id="tab-transition" class="tab-pane">
+            <div class="section-title">Transition In (Masuk)</div>
+            <div class="field-group">
+              <label>Efek Masuk</label>
+              <select id="propTransInType" class="input-full">
+                <option value="none">None</option>
+                <option value="fade">Fade In</option>
+                <option value="slideLeft">Slide Left</option>
+                <option value="slideRight">Slide Right</option>
+                <option value="slideUp">Slide Up</option>
+                <option value="slideDown">Slide Down</option>
+                <option value="zoomIn">Zoom In (Pop)</option>
+                <option value="zoomOut">Zoom Out</option>
+                <option value="spinIn">Spin In</option>
+                <option value="wipeRight">Wipe Right</option>
+                <option value="wipeLeft">Wipe Left</option>
+                <option value="glitch">Glitch In</option>
+              </select>
+            </div>
+            <label class="inline-row">Durasi In (detik)
+              <input id="propTransInDur" type="number" min="0" max="5" step="0.1" class="num-input" />
+            </label>
+
+            <div class="section-title">Transition Out (Keluar)</div>
+            <div class="field-group">
+              <label>Efek Keluar</label>
+              <select id="propTransOutType" class="input-full">
+                <option value="none">None</option>
+                <option value="fade">Fade Out</option>
+                <option value="slideLeft">Slide Left</option>
+                <option value="slideRight">Slide Right</option>
+                <option value="slideUp">Slide Up</option>
+                <option value="slideDown">Slide Down</option>
+                <option value="zoomIn">Zoom In</option>
+                <option value="zoomOut">Zoom Out</option>
+                <option value="spinOut">Spin Out</option>
+                <option value="wipeRight">Wipe Right</option>
+                <option value="wipeLeft">Wipe Left</option>
+                <option value="glitch">Glitch Out</option>
+              </select>
+            </div>
+            <label class="inline-row">Durasi Out (detik)
+              <input id="propTransOutDur" type="number" min="0" max="5" step="0.1" class="num-input" />
+            </label>
+            <p class="hint">Transisi otomatis mengikuti panjang bar layer di timeline dan diekspor presisi ke FFmpeg.</p>
           </div>
 
           <!-- TAB: BEZIER GRAPH -->
@@ -304,8 +392,10 @@
       </aside>
     </main>
 
+    <div id="splitterBottom" class="splitter-h" title="Geser untuk ubah tinggi timeline"></div>
+
     <!-- BOTTOM: TIMELINE -->
-    <section class="timeline-area">
+    <section id="timelineArea" class="timeline-area">
       <div class="timeline-ruler-row">
         <div class="timeline-header-corner">TIMELINE</div>
         <div id="timelineRulerWrap" class="timeline-ruler-wrap">
@@ -331,7 +421,7 @@
     <div class="modal-card">
       <h3>Project Baru</h3>
       <div class="modal-form">
-        <label>Nama Project <input id="newProjName" type="text" value="Cinematic Motion" class="input-full" /></label>
+        <label>Nama Project <input id="newProjName" type="text" value="Untitled Motion" class="input-full" /></label>
         <label>Aspect Ratio Preset
           <select id="newProjPreset" class="input-full">
             <option value="1080x1920">9:16 Reels / TikTok (1080×1920)</option>
@@ -358,12 +448,43 @@
           </label>
         </div>
         <label>Background Color
-          <input id="newProjBg" type="color" value="#1a0509" class="color-input" />
+          <input id="newProjBg" type="color" value="#000000" class="color-input" />
         </label>
       </div>
       <div class="modal-actions">
         <button id="btnCancelNew" class="btn btn-ghost">Batal</button>
         <button id="btnConfirmNew" class="btn btn-primary">Buat Project</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: THEME / UI CUSTOMIZER -->
+  <div id="themeModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Atur Warna & Ukuran UI</h3>
+      <div class="modal-form">
+        <div class="row-2">
+          <label>Warna Aksen <input id="uiAccentColor" type="color" value="#e11d48" class="color-input" /></label>
+          <label>Warna Panel <input id="uiPanelColor" type="color" value="#121217" class="color-input" /></label>
+        </div>
+        <div class="row-2">
+          <label>Warna Background <input id="uiBgColor" type="color" value="#0b0b0e" class="color-input" /></label>
+          <label>Warna Surface <input id="uiSurfaceColor" type="color" value="#18181f" class="color-input" /></label>
+        </div>
+        <div class="section-title">Preset Tema Cepat</div>
+        <div class="preset-grid">
+          <button class="preset-btn theme-preset" data-theme="crimson">Crimson Dark</button>
+          <button class="preset-btn theme-preset" data-theme="oled">OLED Black</button>
+          <button class="preset-btn theme-preset" data-theme="capcut">CapCut Cyan</button>
+          <button class="preset-btn theme-preset" data-theme="alight">Alight Violet</button>
+          <button class="preset-btn theme-preset" data-theme="emerald">Emerald</button>
+          <button class="preset-btn theme-preset" data-theme="mono">Monochrome</button>
+        </div>
+        <p class="hint">Tip: Kamu juga bisa menggeser garis batas antar jendela (kiri, kanan, dan timeline) untuk mengatur ukurannya.</p>
+      </div>
+      <div class="modal-actions">
+        <button id="btnResetLayout" class="btn btn-ghost">Reset Ukuran</button>
+        <button id="btnCloseTheme" class="btn btn-primary">Selesai</button>
       </div>
     </div>
   </div>

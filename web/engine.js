@@ -1,11 +1,10 @@
-// MotionLite Engine: Cubic-Bezier Easing, Keyframe Interpolation, Parenting & Camera Rig Renderer
+// MotionLite Engine: Keyframes, Parenting, Camera Rig, CapCut Filters, Transitions & FX
 
 window.MotionEngine = (() => {
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
   }
 
-  // Solve cubic-bezier(x1, y1, x2, y2) for progress u in [0, 1]
   function evalCubicBezier(u, x1, y1, x2, y2) {
     if (u <= 0) return 0;
     if (u >= 1) return 1;
@@ -40,16 +39,10 @@ window.MotionEngine = (() => {
 
   function getPropValue(layer, prop, localTime) {
     const kfs = layer.keyframes && layer.keyframes[prop];
-    if (!kfs || kfs.length === 0) {
-      return layer[prop];
-    }
-    if (kfs.length === 1 || localTime <= kfs[0].time) {
-      return kfs[0].value;
-    }
+    if (!kfs || kfs.length === 0) return layer[prop];
+    if (kfs.length === 1 || localTime <= kfs[0].time) return kfs[0].value;
     const last = kfs[kfs.length - 1];
-    if (localTime >= last.time) {
-      return last.value;
-    }
+    if (localTime >= last.time) return last.value;
 
     for (let i = 0; i < kfs.length - 1; i++) {
       const a = kfs[i];
@@ -79,7 +72,6 @@ window.MotionEngine = (() => {
     };
   }
 
-  // Deterministic pseudo-random shake for camera rigging
   function cameraShakeOffset(time, amp) {
     if (!amp || amp <= 0) return { dx: 0, dy: 0, drot: 0 };
     const dx = (Math.sin(time * 13.7) * 0.6 + Math.cos(time * 23.1) * 0.4) * amp;
@@ -88,22 +80,19 @@ window.MotionEngine = (() => {
     return { dx, dy, drot };
   }
 
-  // Build world transform chain (Parent -> Child)
   function applyLayerWorldTransform(ctx, layer, project, globalTime, visited = new Set()) {
     if (visited.has(layer.id)) return;
     visited.add(layer.id);
 
     if (layer.parentId) {
       const parent = project.layers.find((l) => l.id === layer.parentId);
-      if (parent) {
-        applyLayerWorldTransform(ctx, parent, project, globalTime, visited);
-      }
+      if (parent) applyLayerWorldTransform(ctx, parent, project, globalTime, visited);
     }
 
     const p = evaluateLayerProps(layer, globalTime);
     ctx.translate(p.x, p.y);
     ctx.rotate((p.rotation * Math.PI) / 180);
-    ctx.scale(p.scaleX, p.scaleY);
+    ctx.scale(p.scaleX * (layer.flipH ? -1 : 1), p.scaleY * (layer.flipV ? -1 : 1));
     ctx.translate(-(layer.anchorX || 0), -(layer.anchorY || 0));
   }
 
@@ -121,10 +110,123 @@ window.MotionEngine = (() => {
       const p = evaluateLayerProps(node, globalTime);
       m.translateSelf(p.x, p.y);
       m.rotateSelf(0, 0, p.rotation);
-      m.scaleSelf(p.scaleX, p.scaleY);
+      m.scaleSelf(p.scaleX * (node.flipH ? -1 : 1), p.scaleY * (node.flipV ? -1 : 1));
       m.translateSelf(-(node.anchorX || 0), -(node.anchorY || 0));
     }
     return m;
+  }
+
+  // CapCut-style Filter Presets -> CSS Filter string
+  function buildFilterString(layer, blurPx) {
+    const filters = [];
+    if (blurPx > 0) filters.push(`blur(${blurPx}px)`);
+
+    let bright = layer.brightness ?? 100;
+    let contrast = layer.contrast ?? 100;
+    let sat = layer.saturate ?? 100;
+    let hue = layer.hue ?? 0;
+    let sepia = 0;
+    let gray = 0;
+
+    const preset = layer.filterPreset || "none";
+    const amt = clamp((layer.filterIntensity ?? 100) / 100, 0, 1);
+
+    if (preset === "cinematic") {
+      contrast += 18 * amt;
+      sat += 15 * amt;
+      hue -= 8 * amt;
+    } else if (preset === "vintage") {
+      sepia += 45 * amt;
+      contrast -= 10 * amt;
+      bright += 5 * amt;
+    } else if (preset === "bw") {
+      gray += 100 * amt;
+      contrast += 35 * amt;
+    } else if (preset === "cyberpunk") {
+      sat += 65 * amt;
+      contrast += 22 * amt;
+      hue += 28 * amt;
+    } else if (preset === "sunset") {
+      sepia += 30 * amt;
+      sat += 35 * amt;
+      hue -= 14 * amt;
+    } else if (preset === "arctic") {
+      sat -= 20 * amt;
+      bright += 8 * amt;
+      hue += 18 * amt;
+    } else if (preset === "matte") {
+      contrast -= 22 * amt;
+      bright += 10 * amt;
+      sat -= 15 * amt;
+    } else if (preset === "sepia") {
+      sepia += 85 * amt;
+    } else if (preset === "crimson") {
+      contrast += 28 * amt;
+      sat += 20 * amt;
+      hue -= 18 * amt;
+      bright -= 6 * amt;
+    }
+
+    if (bright !== 100) filters.push(`brightness(${Math.max(0, bright)}%)`);
+    if (contrast !== 100) filters.push(`contrast(${Math.max(0, contrast)}%)`);
+    if (sat !== 100) filters.push(`saturate(${Math.max(0, sat)}%)`);
+    if (hue !== 0) filters.push(`hue-rotate(${hue}deg)`);
+    if (sepia > 0) filters.push(`sepia(${sepia}%)`);
+    if (gray > 0) filters.push(`grayscale(${gray}%)`);
+
+    return filters.length ? filters.join(" ") : "none";
+  }
+
+  // Evaluate In & Out transitions
+  function evaluateTransition(layer, globalTime, compW, compH) {
+    const res = { dx: 0, dy: 0, scale: 1, rot: 0, alpha: 1, wipe: null, glitchBoost: 0 };
+    const localT = globalTime - layer.start;
+    const remT = layer.end - globalTime;
+
+    const applyTrans = (type, p, isOut) => {
+      // p = 0 at boundary, 1 at full visibility
+      const e = evalCubicBezier(clamp(p, 0, 1), 0.16, 1, 0.3, 1);
+      const inv = 1 - e;
+      const sign = isOut ? -1 : 1;
+
+      if (type === "fade") res.alpha *= e;
+      else if (type === "slideLeft") res.dx += compW * inv * sign;
+      else if (type === "slideRight") res.dx -= compW * inv * sign;
+      else if (type === "slideUp") res.dy += compH * inv * sign;
+      else if (type === "slideDown") res.dy -= compH * inv * sign;
+      else if (type === "zoomIn") {
+        res.scale *= isOut ? 1 + inv * 1.2 : 0.15 + 0.85 * e;
+        res.alpha *= e;
+      } else if (type === "zoomOut") {
+        res.scale *= isOut ? 0.15 + 0.85 * e : 1 + inv * 1.2;
+        res.alpha *= e;
+      } else if (type === "spinIn" || type === "spinOut") {
+        res.rot += 180 * inv * sign;
+        res.scale *= 0.2 + 0.8 * e;
+        res.alpha *= e;
+      } else if (type === "wipeRight") {
+        res.wipe = { dir: "right", progress: e, isOut };
+      } else if (type === "wipeLeft") {
+        res.wipe = { dir: "left", progress: e, isOut };
+      } else if (type === "glitch") {
+        res.glitchBoost = Math.max(res.glitchBoost, inv * 90);
+        res.alpha *= clamp(e * 1.4, 0, 1);
+      }
+    };
+
+    const inType = layer.transInType || "none";
+    const inDur = layer.transInDur || 0;
+    if (inType !== "none" && inDur > 0 && localT < inDur) {
+      applyTrans(inType, localT / inDur, false);
+    }
+
+    const outType = layer.transOutType || "none";
+    const outDur = layer.transOutDur || 0;
+    if (outType !== "none" && outDur > 0 && remT < outDur) {
+      applyTrans(outType, remT / outDur, true);
+    }
+
+    return res;
   }
 
   function drawStar(ctx, cx, cy, spikes, outerR, innerR) {
@@ -167,11 +269,8 @@ window.MotionEngine = (() => {
       } else if (layer.shapeType === "polygon") {
         drawPolygon(ctx, 0, 0, 6, Math.min(w, h) / 2);
       } else {
-        if (ctx.roundRect) {
-          ctx.roundRect(-w / 2, -h / 2, w, h, r);
-        } else {
-          ctx.rect(-w / 2, -h / 2, w, h);
-        }
+        if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, r);
+        else ctx.rect(-w / 2, -h / 2, w, h);
       }
 
       if (layer.fill) {
@@ -191,9 +290,7 @@ window.MotionEngine = (() => {
       ctx.fillStyle = layer.textColor || "#ffffff";
       ctx.textAlign = layer.textAlign || "center";
       ctx.textBaseline = "middle";
-      if ("letterSpacing" in ctx) {
-        ctx.letterSpacing = `${layer.letterSpacing || 0}px`;
-      }
+      if ("letterSpacing" in ctx) ctx.letterSpacing = `${layer.letterSpacing || 0}px`;
       const lines = (layer.text || "").split("\n");
       const lineHeight = size * 1.2;
       const startY = -((lines.length - 1) * lineHeight) / 2;
@@ -210,19 +307,33 @@ window.MotionEngine = (() => {
     }
   }
 
+  // Reusable offscreen buffer for pixelate / RGB split / glitch
+  let fxCanvas = null;
+  let fxCtx = null;
+  function getFxBuffer(w, h) {
+    if (!fxCanvas) {
+      fxCanvas = document.createElement("canvas");
+      fxCtx = fxCanvas.getContext("2d");
+    }
+    if (fxCanvas.width !== w || fxCanvas.height !== h) {
+      fxCanvas.width = w;
+      fxCanvas.height = h;
+    }
+    fxCtx.clearRect(0, 0, w, h);
+    return { fxCanvas, fxCtx };
+  }
+
   function renderScene(ctx, project, globalTime, mediaCache) {
     const W = project.width;
     const H = project.height;
 
     ctx.save();
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = project.bgColor || "#1a0509";
+    ctx.fillStyle = project.bgColor || "#000000";
     ctx.fillRect(0, 0, W, H);
 
-    // Move origin to center of composition (Alight Motion coordinate system)
     ctx.translate(W / 2, H / 2);
 
-    // Apply active Camera Rig if present & visible at globalTime
     const cam = project.layers.find(
       (l) => l.type === "camera" && l.visible !== false && globalTime >= l.start && globalTime <= l.end
     );
@@ -235,7 +346,9 @@ window.MotionEngine = (() => {
       ctx.translate(-(cp.x + shake.dx), -(cp.y + shake.dy));
     }
 
-    // Render bottom-to-top (array end = bottom, array index 0 = top)
+    let maxVignette = 0;
+    let maxGrain = 0;
+
     for (let i = project.layers.length - 1; i >= 0; i--) {
       const layer = project.layers[i];
       if (layer.visible === false) continue;
@@ -243,28 +356,123 @@ window.MotionEngine = (() => {
       if (globalTime < layer.start || globalTime > layer.end) continue;
 
       const props = evaluateLayerProps(layer, globalTime);
-      if (props.opacity <= 0) continue;
+      const trans = evaluateTransition(layer, globalTime, W, H);
+      const finalAlpha = (props.opacity / 100) * trans.alpha;
+      if (finalAlpha <= 0) continue;
 
-      ctx.save();
-      applyLayerWorldTransform(ctx, layer, project, globalTime);
+      maxVignette = Math.max(maxVignette, layer.vignette || 0);
+      maxGrain = Math.max(maxGrain, layer.grain || 0);
 
-      ctx.globalAlpha = props.opacity / 100;
-      ctx.globalCompositeOperation = layer.blendMode || "source-over";
+      const rgbSplit = layer.rgbSplit || 0;
+      const glitchAmt = Math.max(layer.glitch || 0, trans.glitchBoost);
+      const pixelate = layer.pixelate || 0;
+      const needsOffscreen = rgbSplit > 0 || glitchAmt > 0 || pixelate > 1;
 
-      const filters = [];
-      if (props.blur > 0) filters.push(`blur(${props.blur}px)`);
-      if ((layer.brightness ?? 100) !== 100) filters.push(`brightness(${layer.brightness}%)`);
-      if ((layer.contrast ?? 100) !== 100) filters.push(`contrast(${layer.contrast}%)`);
-      if ((layer.saturate ?? 100) !== 100) filters.push(`saturate(${layer.saturate}%)`);
-      if ((layer.hue ?? 0) !== 0) filters.push(`hue-rotate(${layer.hue}deg)`);
-      ctx.filter = filters.length ? filters.join(" ") : "none";
+      const drawLayerInto = (targetCtx) => {
+        targetCtx.save();
+        if (trans.wipe) {
+          const p = trans.wipe.progress;
+          targetCtx.beginPath();
+          if (trans.wipe.dir === "right") {
+            const x0 = trans.wipe.isOut ? W * (1 - p) - W / 2 : -W / 2;
+            const w = W * p;
+            targetCtx.rect(x0, -H / 2, w, H);
+          } else {
+            const x0 = trans.wipe.isOut ? -W / 2 : W * (1 - p) - W / 2;
+            const w = W * p;
+            targetCtx.rect(x0, -H / 2, w, H);
+          }
+          targetCtx.clip();
+        }
 
-      if ((layer.shadowBlur || 0) > 0) {
-        ctx.shadowBlur = layer.shadowBlur;
-        ctx.shadowColor = layer.shadowColor || "#e11d48";
+        targetCtx.translate(trans.dx, trans.dy);
+        targetCtx.rotate((trans.rot * Math.PI) / 180);
+        targetCtx.scale(trans.scale, trans.scale);
+
+        applyLayerWorldTransform(targetCtx, layer, project, globalTime);
+
+        targetCtx.globalAlpha = finalAlpha;
+        targetCtx.globalCompositeOperation = layer.blendMode || "source-over";
+        targetCtx.filter = buildFilterString(layer, props.blur);
+
+        if ((layer.shadowBlur || 0) > 0) {
+          targetCtx.shadowBlur = layer.shadowBlur;
+          targetCtx.shadowColor = layer.shadowColor || "#e11d48";
+        }
+
+        renderLayerContent(targetCtx, layer, mediaCache);
+        targetCtx.restore();
+      };
+
+      if (!needsOffscreen) {
+        drawLayerInto(ctx);
+      } else {
+        const { fxCanvas: buf, fxCtx: bCtx } = getFxBuffer(W, H);
+        bCtx.save();
+        bCtx.translate(W / 2, H / 2);
+        drawLayerInto(bCtx);
+        bCtx.restore();
+
+        ctx.save();
+        ctx.translate(-W / 2, -H / 2);
+
+        if (pixelate > 1) {
+          const sw = Math.max(4, Math.floor(W / pixelate));
+          const sh = Math.max(4, Math.floor(H / pixelate));
+          const { fxCanvas: pBuf, fxCtx: pCtx } = getFxBuffer(sw, sh);
+          pCtx.drawImage(buf, 0, 0, sw, sh);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(pBuf, 0, 0, W, H);
+          ctx.imageSmoothingEnabled = true;
+        } else {
+          ctx.drawImage(buf, 0, 0);
+        }
+
+        if (rgbSplit > 0 || glitchAmt > 0) {
+          const shift = rgbSplit + (glitchAmt * 0.25) * Math.sin(globalTime * 47.3);
+          ctx.globalCompositeOperation = "screen";
+          ctx.globalAlpha = 0.45;
+          ctx.drawImage(buf, shift, 0);
+          ctx.drawImage(buf, -shift, 0);
+        }
+
+        if (glitchAmt > 0) {
+          const slices = Math.max(2, Math.floor(glitchAmt / 12));
+          for (let s = 0; s < slices; s++) {
+            const sy = Math.abs(Math.sin(globalTime * 31.7 + s * 7.3)) * H;
+            const sh = 12 + Math.abs(Math.cos(globalTime * 19.1 + s)) * 45;
+            const dx = Math.sin(globalTime * 61.3 + s * 13) * (glitchAmt * 1.1);
+            ctx.drawImage(buf, 0, sy, W, sh, dx, sy, W, sh);
+          }
+        }
+        ctx.restore();
       }
+    }
 
-      renderLayerContent(ctx, layer, mediaCache);
+    // Composition-wide Vignette & Film Grain
+    if (maxVignette > 0) {
+      ctx.save();
+      ctx.translate(-W / 2, -H / 2);
+      const rad = Math.max(W, H) * 0.72;
+      const grad = ctx.createRadialGradient(W / 2, H / 2, rad * 0.25, W / 2, H / 2, rad);
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(1, `rgba(0,0,0,${clamp(maxVignette / 100, 0, 0.95)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+
+    if (maxGrain > 0) {
+      ctx.save();
+      ctx.translate(-W / 2, -H / 2);
+      const count = Math.floor((maxGrain / 100) * 1800);
+      const seed = Math.floor(globalTime * (project.fps || 24)) + 1;
+      for (let g = 0; g < count; g++) {
+        const rx = Math.abs(Math.sin(seed * 12.9898 + g * 78.233) * 43758.5453) % 1;
+        const ry = Math.abs(Math.cos(seed * 93.989 + g * 41.123) * 23421.631) % 1;
+        ctx.fillStyle = g % 2 === 0 ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.18)";
+        ctx.fillRect(rx * W, ry * H, 2, 2);
+      }
       ctx.restore();
     }
 

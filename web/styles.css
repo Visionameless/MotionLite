@@ -10,8 +10,6 @@
   --accent-hover: #f43f5e;
   --accent-soft: rgba(225, 29, 72, 0.16);
   --kf-color: #fbbf24;
-  --null-color: #38bdf8;
-  --cam-color: #a855f7;
 }
 
 * {
@@ -48,6 +46,7 @@ html, body {
   justify-content: space-between;
   padding: 0 12px;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .topbar-left, .topbar-center, .topbar-right {
@@ -139,7 +138,7 @@ html, body {
 .btn-play { width: 32px; height: 28px; padding: 0; background: var(--accent); color: #fff; font-weight: bold; }
 .btn-play:hover { background: var(--accent-hover); }
 
-/* WORKSPACE */
+/* WORKSPACE & SPLITTERS */
 .workspace {
   flex: 1;
   display: flex;
@@ -151,17 +150,38 @@ html, body {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  flex-shrink: 0;
 }
 
 .panel-left {
   width: 245px;
-  border-right: 1px solid var(--border);
+  min-width: 170px;
+  max-width: 450px;
 }
 
 .panel-right {
-  width: 290px;
-  border-left: 1px solid var(--border);
+  width: 300px;
+  min-width: 220px;
+  max-width: 500px;
 }
+
+.splitter-v {
+  width: 5px;
+  cursor: col-resize;
+  background: var(--border);
+  flex-shrink: 0;
+  transition: background 0.12s;
+}
+.splitter-v:hover, .splitter-v.active { background: var(--accent); }
+
+.splitter-h {
+  height: 5px;
+  cursor: row-resize;
+  background: var(--border);
+  flex-shrink: 0;
+  transition: background 0.12s;
+}
+.splitter-h:hover, .splitter-h.active { background: var(--accent); }
 
 .panel-header {
   padding: 8px 10px;
@@ -254,8 +274,8 @@ html, body {
   flex: 1;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  background: #08080a;
+  min-width: 180px;
+  background: var(--bg-root);
 }
 
 .viewport-container {
@@ -282,7 +302,6 @@ html, body {
   height: 40px;
   background: var(--bg-panel);
   border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -302,7 +321,7 @@ html, body {
 
 .tab-btn {
   flex: 1;
-  padding: 9px 4px;
+  padding: 9px 2px;
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
@@ -359,6 +378,15 @@ html, body {
 
 .num-input { font-family: Consolas, monospace; }
 .color-input { width: 100%; height: 28px; border: 1px solid var(--border); background: var(--bg-surface); border-radius: 4px; cursor: pointer; }
+
+.check-row {
+  display: flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding-top: 4px;
+}
 
 .kf-row {
   display: grid;
@@ -431,9 +459,12 @@ html, body {
 /* TIMELINE */
 .timeline-area {
   height: 220px;
+  min-height: 120px;
+  max-height: 480px;
   background: var(--bg-panel);
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
 }
 
 .timeline-ruler-row {
@@ -495,7 +526,7 @@ html, body {
   flex: 1;
   overflow-x: auto;
   position: relative;
-  background: #0e0e12;
+  background: var(--bg-root);
 }
 
 .timeline-tracks {
@@ -514,7 +545,7 @@ html, body {
   top: 4px;
   height: 24px;
   border-radius: 4px;
-  background: #272736;
+  background: var(--bg-surface);
   border: 1px solid #3c3c52;
   cursor: grab;
   display: flex;
@@ -525,7 +556,7 @@ html, body {
 
 .tl-bar.selected {
   border-color: var(--accent);
-  background: rgba(225, 29, 72, 0.22);
+  background: var(--accent-soft);
 }
 
 .tl-handle {
@@ -564,14 +595,14 @@ html, body {
 .modal {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(0, 0, 0, 0.72);
   display: grid;
   place-items: center;
   z-index: 100;
 }
 
 .modal-card {
-  width: 390px;
+  width: 400px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 8px;
