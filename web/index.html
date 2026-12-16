@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MotionLite Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span class="brand-name">MotionLite</span>
+          <span class="brand-tag">PRO</span>
+        </div>
+        <input id="projectNameInput" class="project-name-input" type="text" value="Untitled Motion" title="Nama Project" />
+        <button id="btnNewProject" class="btn btn-ghost" title="Project Baru (Preset & FPS)">New</button>
+        <button id="btnOpenProject" class="btn btn-ghost" title="Buka Project (.mlproj)">Open</button>
+        <button id="btnSaveProject" class="btn btn-ghost" title="Simpan Project (Ctrl+S)">Save</button>
+      </div>
+
+      <div class="topbar-center">
+        <span id="projectBadge" class="badge">1080×1920 • 24 fps</span>
+        <button id="btnUndo" class="btn btn-icon" title="Undo (Ctrl+Z)">↶</button>
+        <button id="btnRedo" class="btn btn-icon" title="Redo (Ctrl+Y)">↷</button>
+        <div class="divider-v"></div>
+        <button id="btnToggleGuides" class="btn btn-ghost" title="Safe Margin & Center Grid">Grid</button>
+        <button id="btnZoomFit" class="btn btn-ghost" title="Fit Viewport">Fit</button>
+      </div>
+
+      <div class="topbar-right">
+        <span id="ffmpegStatus" class="status-pill">FFmpeg Ready</span>
+        <button id="btnExport" class="btn btn-primary">Export Video</button>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT: ADD LAYERS & LAYER STACK -->
+      <aside class="panel panel-left">
+        <div class="panel-header">
+          <span>Add Layer</span>
+        </div>
+        <div class="add-layer-grid">
+          <button class="add-btn" data-add="shape" title="Tambah Shape (Rect/Circle/Star)">
+            <span class="add-icon">◆</span><span>Shape</span>
+          </button>
+          <button class="add-btn" data-add="text" title="Tambah Teks">
+            <span class="add-icon">T</span><span>Text</span>
+          </button>
+          <button class="add-btn" data-add="image" title="Import Gambar">
+            <span class="add-icon">🖼</span><span>Image</span>
+          </button>
+          <button class="add-btn" data-add="video" title="Import Video">
+            <span class="add-icon">▶</span><span>Video</span>
+          </button>
+          <button class="add-btn" data-add="null" title="Null Object (Parenting & Rig)">
+            <span class="add-icon">⌖</span><span>Null</span>
+          </button>
+          <button class="add-btn" data-add="camera" title="Camera Rig 2D">
+            <span class="add-icon">🎥</span><span>Camera</span>
+          </button>
+        </div>
+
+        <div class="panel-header">
+          <span>Layers</span>
+          <div class="layer-actions-mini">
+            <button id="btnLayerUp" class="mini-btn" title="Naikkan Layer">▲</button>
+            <button id="btnLayerDown" class="mini-btn" title="Turunkan Layer">▼</button>
+            <button id="btnLayerDup" class="mini-btn" title="Duplikat (Ctrl+D)">⧉</button>
+            <button id="btnLayerDel" class="mini-btn danger" title="Hapus Layer (Del)">✕</button>
+          </div>
+        </div>
+        <div id="layerList" class="layer-list"></div>
+      </aside>
+
+      <!-- CENTER: VIEWPORT -->
+      <section class="viewport-area">
+        <div id="viewportContainer" class="viewport-container">
+          <canvas id="previewCanvas"></canvas>
+          <canvas id="overlayCanvas"></canvas>
+        </div>
+        <div class="transport-bar">
+          <div class="transport-left">
+            <button id="btnStart" class="btn btn-icon" title="Ke Awal (Home)">⏮</button>
+            <button id="btnPrevFrame" class="btn btn-icon" title="Mundur 1 Frame (,)">◀</button>
+            <button id="btnPlayPause" class="btn btn-play" title="Play / Pause (Space)">▶</button>
+            <button id="btnNextFrame" class="btn btn-icon" title="Maju 1 Frame (.)">▶|</button>
+            <button id="btnLoop" class="btn btn-ghost active" title="Loop Playback">Loop</button>
+          </div>
+          <div class="timecode-box">
+            <span id="timecodeDisplay" class="timecode">00:00:00</span>
+            <span class="timecode-sep">/</span>
+            <span id="durationDisplay" class="timecode muted">00:05:00</span>
+          </div>
+          <div class="transport-right">
+            <button id="btnSplitLayer" class="btn btn-ghost" title="Split Layer di Playhead (S)">Split</button>
+            <label class="inline-label">Zoom
+              <input id="timelineZoom" type="range" min="40" max="240" value="110" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: INSPECTOR + BEZIER GRAPH -->
+      <aside class="panel panel-right">
+        <div class="inspector-tabs">
+          <button class="tab-btn active" data-tab="transform">Transform</button>
+          <button class="tab-btn" data-tab="style">Style & FX</button>
+          <button class="tab-btn" data-tab="graph">Graph</button>
+        </div>
+
+        <div id="inspectorEmpty" class="inspector-empty">
+          Pilih layer di timeline atau viewport untuk mengedit transform, efek, dan kurva keyframe.
+        </div>
+
+        <div id="inspectorContent" class="inspector-content hidden">
+          <!-- TAB: TRANSFORM -->
+          <div id="tab-transform" class="tab-pane active">
+            <div class="field-group">
+              <label>Layer Name</label>
+              <input id="propName" type="text" class="input-full" />
+            </div>
+            <div class="field-group">
+              <label>Parent (Null / Rigging)</label>
+              <select id="propParent" class="input-full"></select>
+            </div>
+            <div class="field-group">
+              <label>Blend Mode</label>
+              <select id="propBlend" class="input-full">
+                <option value="source-over">Normal</option>
+                <option value="multiply">Multiply</option>
+                <option value="screen">Screen</option>
+                <option value="overlay">Overlay</option>
+                <option value="lighter">Add (Lighter)</option>
+                <option value="darken">Darken</option>
+                <option value="color-dodge">Color Dodge</option>
+                <option value="difference">Difference</option>
+                <option value="exclusion">Exclusion</option>
+              </select>
+            </div>
+
+            <div class="section-title">Move & Transform</div>
+            <div class="kf-row" data-prop="x">
+              <span class="prop-label">Pos X</span>
+              <input id="propX" type="number" step="1" class="num-input" />
+              <button class="kf-btn" data-kf="x" title="Toggle Keyframe">◆</button>
+            </div>
+            <div class="kf-row" data-prop="y">
+              <span class="prop-label">Pos Y</span>
+              <input id="propY" type="number" step="1" class="num-input" />
+              <button class="kf-btn" data-kf="y" title="Toggle Keyframe">◆</button>
+            </div>
+            <div class="kf-row" data-prop="scaleX">
+              <span class="prop-label">Scale X</span>
+              <input id="propScaleX" type="number" step="0.01" class="num-input" />
+              <button class="kf-btn" data-kf="scaleX" title="Toggle Keyframe">◆</button>
+            </div>
+            <div class="kf-row" data-prop="scaleY">
+              <span class="prop-label">Scale Y</span>
+              <input id="propScaleY" type="number" step="0.01" class="num-input" />
+              <button class="kf-btn" data-kf="scaleY" title="Toggle Keyframe">◆</button>
+            </div>
+            <div class="kf-row" data-prop="rotation">
+              <span class="prop-label">Rotation°</span>
+              <input id="propRotation" type="number" step="0.5" class="num-input" />
+              <button class="kf-btn" data-kf="rotation" title="Toggle Keyframe">◆</button>
+            </div>
+            <div class="kf-row" data-prop="opacity">
+              <span class="prop-label">Opacity %</span>
+              <input id="propOpacity" type="number" min="0" max="100" step="1" class="num-input" />
+              <button class="kf-btn" data-kf="opacity" title="Toggle Keyframe">◆</button>
+            </div>
+
+            <div class="section-title">Pivot / Anchor</div>
+            <div class="row-2">
+              <label>Anchor X <input id="propAnchorX" type="number" step="1" class="num-input" /></label>
+              <label>Anchor Y <input id="propAnchorY" type="number" step="1" class="num-input" /></label>
+            </div>
+          </div>
+
+          <!-- TAB: STYLE & FX -->
+          <div id="tab-style" class="tab-pane">
+            <div id="shapeProps" class="sub-pane hidden">
+              <div class="section-title">Shape</div>
+              <div class="row-2">
+                <label>Type
+                  <select id="propShapeType" class="input-full">
+                    <option value="rect">Rectangle</option>
+                    <option value="circle">Circle / Ellipse</option>
+                    <option value="star">Star</option>
+                    <option value="polygon">Polygon</option>
+                  </select>
+                </label>
+                <label>Corner R <input id="propCornerRadius" type="number" min="0" class="num-input" /></label>
+              </div>
+              <div class="row-2">
+                <label>Width <input id="propWidth" type="number" min="1" class="num-input" /></label>
+                <label>Height <input id="propHeight" type="number" min="1" class="num-input" /></label>
+              </div>
+              <div class="row-2">
+                <label>Fill <input id="propFill" type="color" class="color-input" /></label>
+                <label>Stroke <input id="propStroke" type="color" class="color-input" /></label>
+              </div>
+              <label class="inline-row">Stroke Width <input id="propStrokeWidth" type="number" min="0" max="100" class="num-input" /></label>
+            </div>
+
+            <div id="textProps" class="sub-pane hidden">
+              <div class="section-title">Text</div>
+              <textarea id="propText" rows="3" class="input-full"></textarea>
+              <div class="row-2">
+                <label>Font
+                  <select id="propFontFamily" class="input-full">
+                    <option value="Inter, Segoe UI, sans-serif">Sans (Inter)</option>
+                    <option value="Georgia, serif">Serif (Georgia)</option>
+                    <option value="Consolas, monospace">Monospace</option>
+                    <option value="Impact, sans-serif">Impact Bold</option>
+                  </select>
+                </label>
+                <label>Size <input id="propFontSize" type="number" min="8" max="400" class="num-input" /></label>
+              </div>
+              <div class="row-2">
+                <label>Color <input id="propTextColor" type="color" class="color-input" /></label>
+                <label>Weight
+                  <select id="propFontWeight" class="input-full">
+                    <option value="400">Regular</option>
+                    <option value="600">SemiBold</option>
+                    <option value="800">ExtraBold</option>
+                  </select>
+                </label>
+              </div>
+              <div class="row-2">
+                <label>Spacing <input id="propLetterSpacing" type="number" step="0.5" class="num-input" /></label>
+                <label>Align
+                  <select id="propTextAlign" class="input-full">
+                    <option value="center">Center</option>
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div id="cameraProps" class="sub-pane hidden">
+              <div class="section-title">Camera Rig</div>
+              <p class="hint">Aktifkan Camera untuk menggerakkan seluruh scene seperti 2.5D camera rig di Alight Motion.</p>
+              <label class="inline-row">Handheld Shake <input id="propCameraShake" type="number" min="0" max="50" step="0.5" class="num-input" /></label>
+            </div>
+
+            <div class="section-title">Effects (GPU Filter)</div>
+            <div class="kf-row" data-prop="blur">
+              <span class="prop-label">Blur (px)</span>
+              <input id="propBlur" type="number" min="0" max="100" step="0.5" class="num-input" />
+              <button class="kf-btn" data-kf="blur" title="Toggle Keyframe">◆</button>
+            </div>
+            <div class="row-2">
+              <label>Bright % <input id="propBrightness" type="number" min="0" max="300" class="num-input" /></label>
+              <label>Contrast % <input id="propContrast" type="number" min="0" max="300" class="num-input" /></label>
+            </div>
+            <div class="row-2">
+              <label>Saturate % <input id="propSaturate" type="number" min="0" max="300" class="num-input" /></label>
+              <label>Hue° <input id="propHue" type="number" min="-180" max="180" class="num-input" /></label>
+            </div>
+            <div class="row-2">
+              <label>Glow/Shadow <input id="propShadowBlur" type="number" min="0" max="100" class="num-input" /></label>
+              <label>Shadow Color <input id="propShadowColor" type="color" class="color-input" /></label>
+            </div>
+          </div>
+
+          <!-- TAB: BEZIER GRAPH -->
+          <div id="tab-graph" class="tab-pane">
+            <div class="section-title">Easing Curve Editor</div>
+            <p id="graphTargetInfo" class="hint">Pilih properti yang memiliki minimal 2 keyframe untuk mengedit kurva easing.</p>
+            <div class="graph-prop-select">
+              <label>Property
+                <select id="graphPropSelect" class="input-full">
+                  <option value="x">Pos X</option>
+                  <option value="y">Pos Y</option>
+                  <option value="scaleX">Scale X</option>
+                  <option value="scaleY">Scale Y</option>
+                  <option value="rotation">Rotation</option>
+                  <option value="opacity">Opacity</option>
+                  <option value="blur">Blur</option>
+                </select>
+              </label>
+            </div>
+            <div class="graph-canvas-wrap">
+              <canvas id="bezierCanvas" width="240" height="240"></canvas>
+            </div>
+            <div class="preset-grid">
+              <button class="preset-btn" data-bezier="0,0,1,1">Linear</button>
+              <button class="preset-btn" data-bezier="0.42,0,1,1">Ease In</button>
+              <button class="preset-btn" data-bezier="0,0,0.58,1">Ease Out</button>
+              <button class="preset-btn" data-bezier="0.42,0,0.58,1">In-Out</button>
+              <button class="preset-btn" data-bezier="0.16,1,0.3,1">Snap</button>
+              <button class="preset-btn" data-bezier="0.34,1.56,0.64,1">Overshoot</button>
+            </div>
+            <div id="bezierReadout" class="bezier-readout">cubic-bezier(0.42, 0.00, 0.58, 1.00)</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- BOTTOM: TIMELINE -->
+    <section class="timeline-area">
+      <div class="timeline-ruler-row">
+        <div class="timeline-header-corner">TIMELINE</div>
+        <div id="timelineRulerWrap" class="timeline-ruler-wrap">
+          <canvas id="rulerCanvas"></canvas>
+        </div>
+      </div>
+      <div id="timelineBody" class="timeline-body">
+        <div id="timelineLabels" class="timeline-labels"></div>
+        <div id="timelineTracksWrap" class="timeline-tracks-wrap">
+          <div id="timelineTracks" class="timeline-tracks"></div>
+          <div id="playheadLine" class="playhead-line"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- HIDDEN FILE INPUTS -->
+  <input id="fileImageInput" type="file" accept="image/*" class="hidden" />
+  <input id="fileVideoInput" type="file" accept="video/*" class="hidden" />
+
+  <!-- MODAL: NEW PROJECT -->
+  <div id="newProjectModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Project Baru</h3>
+      <div class="modal-form">
+        <label>Nama Project <input id="newProjName" type="text" value="Cinematic Motion" class="input-full" /></label>
+        <label>Aspect Ratio Preset
+          <select id="newProjPreset" class="input-full">
+            <option value="1080x1920">9:16 Reels / TikTok (1080×1920)</option>
+            <option value="1920x1080">16:9 YouTube / Landscape (1920×1080)</option>
+            <option value="1080x1080">1:1 Square (1080×1080)</option>
+            <option value="1080x1350">4:5 Instagram Portrait (1080×1350)</option>
+            <option value="1280x720">16:9 HD Ringan (1280×720)</option>
+          </select>
+        </label>
+        <div class="row-2">
+          <label>Frame Rate (FPS)
+            <select id="newProjFps" class="input-full">
+              <option value="12">12 fps (Cinematic Stop-Motion)</option>
+              <option value="15">15 fps (Anime / Stylized)</option>
+              <option value="18">18 fps (Vintage Film)</option>
+              <option value="20">20 fps (Smooth Stylized)</option>
+              <option value="24" selected>24 fps (Cinema Standard)</option>
+              <option value="30">30 fps (Standard)</option>
+              <option value="60">60 fps (Ultra Smooth)</option>
+            </select>
+          </label>
+          <label>Durasi (Detik)
+            <input id="newProjDur" type="number" min="1" max="120" value="5" class="input-full" />
+          </label>
+        </div>
+        <label>Background Color
+          <input id="newProjBg" type="color" value="#1a0509" class="color-input" />
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelNew" class="btn btn-ghost">Batal</button>
+        <button id="btnConfirmNew" class="btn btn-primary">Buat Project</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: OPEN PROJECT -->
+  <div id="openProjectModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Buka Project</h3>
+      <div id="openProjectList" class="project-open-list"></div>
+      <div class="modal-actions">
+        <button id="btnCloseOpen" class="btn btn-ghost">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EXPORT VIDEO -->
+  <div id="exportModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Export Video (FFmpeg)</h3>
+      <div class="modal-form">
+        <label>Format
+          <select id="exportFormat" class="input-full">
+            <option value="mp4">MP4 (H.264 — Kualitas Tinggi)</option>
+            <option value="webm">WebM (VP9 — Transparan / Web)</option>
+            <option value="gif">GIF Animasi</option>
+          </select>
+        </label>
+        <label>Kualitas (CRF — makin kecil makin tajam)
+          <select id="exportCrf" class="input-full">
+            <option value="14">Ultra (CRF 14)</option>
+            <option value="17" selected>High (CRF 17)</option>
+            <option value="22">Medium / Ringan (CRF 22)</option>
+          </select>
+        </label>
+        <div id="exportProgressBox" class="export-progress hidden">
+          <div class="progress-bar"><div id="exportProgressFill" class="progress-fill"></div></div>
+          <span id="exportProgressText" class="hint">Menyiapkan render...</span>
+        </div>
+        <div id="exportDoneBox" class="export-done hidden">
+          <p id="exportDonePath" class="hint"></p>
+          <button id="btnOpenExportsFolder" class="btn btn-ghost">Buka Folder Exports</button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelExport" class="btn btn-ghost">Tutup</button>
+        <button id="btnStartExport" class="btn btn-primary">Mulai Render</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="engine.js"></script>
+  <script src="graph.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,333 @@
+import base64
+import json
+import mimetypes
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parent
+WEB_DIR = APP_DIR / "web"
+PROJECTS_DIR = Path.home() / "Documents" / "MotionLite Projects"
+EXPORTS_DIR = Path.home() / "Videos" / "MotionLite Exports"
+EDGE_PROFILE_DIR = APP_DIR / "EdgeProfile"
+
+PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+
+EXPORT_SESSIONS = {}
+EXPORT_LOCK = threading.Lock()
+SERVER_INSTANCE = None
+LAST_ACTIVITY = time.time()
+
+
+def touch_activity():
+    global LAST_ACTIVITY
+    LAST_ACTIVITY = time.time()
+
+
+def find_ffmpeg() -> str | None:
+    ff = shutil.which("ffmpeg")
+    if ff:
+        return ff
+    winget_ff = Path.home() / "AppData" / "Local" / "Microsoft" / "WinGet" / "Links" / "ffmpeg.exe"
+    if winget_ff.exists():
+        return str(winget_ff)
+    return None
+
+
+def find_edge() -> str | None:
+    candidates = [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return shutil.which("msedge")
+
+
+class MotionLiteHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format, *args):
+        pass
+
+    def _send_json(self, data: dict, status: int = 200):
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        return json.loads(raw.decode("utf-8"))
+
+    def do_GET(self):
+        touch_activity()
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/health":
+            self._send_json({
+                "ok": True,
+                "ffmpeg": bool(find_ffmpeg()),
+                "projectsDir": str(PROJECTS_DIR),
+                "exportsDir": str(EXPORTS_DIR),
+            })
+            return
+
+        if path == "/api/projects":
+            files = []
+            for p in sorted(PROJECTS_DIR.glob("*.mlproj"), key=lambda x: x.stat().st_mtime, reverse=True):
+                files.append({
+                    "name": p.stem,
+                    "filename": p.name,
+                    "modified": int(p.stat().st_mtime),
+                })
+            self._send_json({"projects": files})
+            return
+
+        if path == "/api/project":
+            qs = urllib.parse.parse_qs(parsed.query)
+            name = qs.get("name", [""])[0]
+            safe_name = Path(name).name
+            if not safe_name.endswith(".mlproj"):
+                safe_name += ".mlproj"
+            target = PROJECTS_DIR / safe_name
+            if not target.exists():
+                self._send_json({"error": "Project not found"}, 404)
+                return
+            self._send_json({"project": json.loads(target.read_text(encoding="utf-8"))})
+            return
+
+        if path == "/" or path == "":
+            path = "/index.html"
+
+        rel = path.lstrip("/")
+        file_path = (WEB_DIR / rel).resolve()
+        if not str(file_path).startswith(str(WEB_DIR.resolve())) or not file_path.is_file():
+            self.send_error(404, "Not Found")
+            return
+
+        mime, _ = mimetypes.guess_type(str(file_path))
+        if file_path.suffix == ".js":
+            mime = "application/javascript; charset=utf-8"
+        elif file_path.suffix == ".css":
+            mime = "text/css; charset=utf-8"
+        elif file_path.suffix == ".html":
+            mime = "text/html; charset=utf-8"
+        elif not mime:
+            mime = "application/octet-stream"
+
+        data = file_path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/shutdown":
+            self._send_json({"ok": True})
+            threading.Thread(target=self._delayed_shutdown, daemon=True).start()
+            return
+
+        touch_activity()
+
+        if path == "/api/project/save":
+            try:
+                payload = self._read_json()
+                name = (payload.get("name") or "Untitled").strip()
+                safe = "".join(c for c in name if c not in r'\/:*?"<>|').strip() or "Untitled"
+                target = PROJECTS_DIR / f"{safe}.mlproj"
+                target.write_text(json.dumps(payload.get("project", {}), indent=2), encoding="utf-8")
+                self._send_json({"ok": True, "path": str(target), "name": safe})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/open-exports":
+            try:
+                subprocess.Popen(["explorer", str(EXPORTS_DIR)])
+                self._send_json({"ok": True})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/export/start":
+            try:
+                ffmpeg_bin = find_ffmpeg()
+                if not ffmpeg_bin:
+                    self._send_json({"ok": False, "error": "FFmpeg tidak ditemukan di sistem."}, 400)
+                    return
+                payload = self._read_json()
+                session_id = uuid.uuid4().hex[:12]
+                tmp_dir = Path(tempfile.mkdtemp(prefix=f"motionlite_{session_id}_"))
+                with EXPORT_LOCK:
+                    EXPORT_SESSIONS[session_id] = {
+                        "tmp_dir": tmp_dir,
+                        "fps": int(payload.get("fps", 24)),
+                        "width": int(payload.get("width", 1080)),
+                        "height": int(payload.get("height", 1920)),
+                        "format": payload.get("format", "mp4"),
+                        "name": payload.get("name", "MotionLite_Export"),
+                        "crf": int(payload.get("crf", 17)),
+                        "frame_count": 0,
+                    }
+                self._send_json({"ok": True, "sessionId": session_id})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/export/frame":
+            try:
+                qs = urllib.parse.parse_qs(parsed.query)
+                session_id = qs.get("sessionId", [""])[0]
+                index = int(qs.get("index", ["0"])[0])
+                with EXPORT_LOCK:
+                    sess = EXPORT_SESSIONS.get(session_id)
+                if not sess:
+                    self._send_json({"ok": False, "error": "Invalid export session"}, 404)
+                    return
+
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                ctype = self.headers.get("Content-Type", "")
+                if "application/json" in ctype:
+                    obj = json.loads(raw.decode("utf-8"))
+                    b64 = obj["data"].split(",", 1)[-1]
+                    img_bytes = base64.b64decode(b64)
+                else:
+                    img_bytes = raw
+
+                frame_path = sess["tmp_dir"] / f"frame_{index:06d}.png"
+                frame_path.write_bytes(img_bytes)
+                sess["frame_count"] += 1
+                self._send_json({"ok": True, "index": index})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/export/finish":
+            try:
+                payload = self._read_json()
+                session_id = payload.get("sessionId", "")
+                with EXPORT_LOCK:
+                    sess = EXPORT_SESSIONS.pop(session_id, None)
+                if not sess:
+                    self._send_json({"ok": False, "error": "Invalid export session"}, 404)
+                    return
+
+                ffmpeg_bin = find_ffmpeg()
+                tmp_dir: Path = sess["tmp_dir"]
+                fps = sess["fps"]
+                fmt = sess["format"]
+                safe_name = "".join(c for c in sess["name"] if c not in r'\/:*?"<>|').strip() or "Export"
+                timestamp = time.strftime("%Y%m%d_%H%M%S")
+                ext = "mp4" if fmt == "mp4" else ("webm" if fmt == "webm" else "gif")
+                out_file = EXPORTS_DIR / f"{safe_name}_{timestamp}.{ext}"
+
+                input_pattern = str(tmp_dir / "frame_%06d.png")
+                if fmt == "mp4":
+                    cmd = [
+                        ffmpeg_bin, "-y",
+                        "-framerate", str(fps),
+                        "-i", input_pattern,
+                        "-c:v", "libx264",
+                        "-preset", "fast",
+                        "-crf", str(sess["crf"]),
+                        "-pix_fmt", "yuv420p",
+                        "-movflags", "+faststart",
+                        str(out_file),
+                    ]
+                elif fmt == "webm":
+                    cmd = [
+                        ffmpeg_bin, "-y",
+                        "-framerate", str(fps),
+                        "-i", input_pattern,
+                        "-c:v", "libvpx-vp9",
+                        "-crf", "28",
+                        "-b:v", "0",
+                        "-pix_fmt", "yuva420p",
+                        str(out_file),
+                    ]
+                else:
+                    palette = str(tmp_dir / "palette.png")
+                    subprocess.run(
+                        [ffmpeg_bin, "-y", "-framerate", str(fps), "-i", input_pattern, "-vf", "palettegen", palette],
+                        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                    )
+                    cmd = [
+                        ffmpeg_bin, "-y",
+                        "-framerate", str(fps),
+                        "-i", input_pattern,
+                        "-i", palette,
+                        "-lavfi", "paletteuse",
+                        str(out_file),
+                    ]
+
+                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                if proc.returncode != 0:
+                    err = proc.stderr.decode("utf-8", errors="replace")[-600:]
+                    self._send_json({"ok": False, "error": f"FFmpeg error: {err}"}, 500)
+                    return
+
+                self._send_json({"ok": True, "path": str(out_file), "filename": out_file.name})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        self.send_error(404, "Unknown endpoint")
+
+    def _delayed_shutdown(self):
+        time.sleep(1.5)
+        if SERVER_INSTANCE and (time.time() - LAST_ACTIVITY >= 1.2):
+            SERVER_INSTANCE.shutdown()
+
+
+def main():
+    global SERVER_INSTANCE
+    server = ThreadingHTTPServer(("127.0.0.1", 0), MotionLiteHandler)
+    SERVER_INSTANCE = server
+    port = server.server_address[1]
+    url = f"http://127.0.0.1:{port}/"
+
+    edge = find_edge()
+    if edge and "--no-browser" not in sys.argv:
+        subprocess.Popen([
+            edge,
+            f"--app={url}",
+            "--new-window",
+            "--window-size=1360,840",
+        ])
+    else:
+        print(f"MotionLite running at {url}")
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
