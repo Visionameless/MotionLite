@@ -191,6 +191,28 @@
           oCtx.lineTo(compLeft + compW, compTop + compH * r);
         });
         oCtx.stroke();
+      } else if (gridMode === "tiktok") {
+        // TikTok Safe Zone: top 10%, bottom 28%, right 12%
+        const topY = compTop + compH * 0.1;
+        const botY = compTop + compH * 0.72;
+        const rightX = compLeft + compW * 0.86;
+        oCtx.fillStyle = "rgba(225, 29, 72, 0.14)";
+        oCtx.fillRect(compLeft, compTop, compW, compH * 0.1);
+        oCtx.fillRect(compLeft, botY, compW, compH * 0.28);
+        oCtx.fillRect(rightX, topY, compW * 0.14, botY - topY);
+        oCtx.strokeStyle = "rgba(225, 29, 72, 0.7)";
+        oCtx.strokeRect(compLeft + compW * 0.04, topY, compW * 0.82, botY - topY);
+      } else if (gridMode === "igReels") {
+        // IG Reels Safe Zone: top 14%, bottom 26%, right 12%
+        const topY = compTop + compH * 0.14;
+        const botY = compTop + compH * 0.74;
+        const rightX = compLeft + compW * 0.87;
+        oCtx.fillStyle = "rgba(168, 85, 247, 0.14)";
+        oCtx.fillRect(compLeft, compTop, compW, compH * 0.14);
+        oCtx.fillRect(compLeft, botY, compW, compH * 0.26);
+        oCtx.fillRect(rightX, topY, compW * 0.13, botY - topY);
+        oCtx.strokeStyle = "rgba(168, 85, 247, 0.7)";
+        oCtx.strokeRect(compLeft + compW * 0.04, topY, compW * 0.83, botY - topY);
       } else if (gridMode === "diagonal") {
         oCtx.beginPath();
         oCtx.moveTo(compLeft, compTop);
@@ -590,9 +612,7 @@
             let ne = Math.max(origStart + 0.1, origEnd + dt);
             if (isMagnet) ne = snapTime(ne, layer.id);
             layer.end = Math.max(origStart + 0.1, ne);
-            if (layer.end > project.duration) {
-              project.duration = Number(layer.end.toFixed(2));
-            }
+            syncDurationToLongestLayer();
           }
           refreshTimeline();
           scheduleRender();
@@ -635,6 +655,30 @@
     document.getElementById("durationDisplay").textContent = formatTimecode(project.duration);
   }
 
+  function syncDurationToLongestLayer() {
+    if (!project.layers.length) return;
+    const maxEnd = Math.max(1, ...project.layers.map((l) => l.end || 0));
+    project.duration = Number(maxEnd.toFixed(2));
+  }
+
+  function cutLeftSelected() {
+    const l = getSelectedLayer();
+    if (!l || currentTime <= l.start + 0.05 || currentTime >= l.end - 0.05) return;
+    pushUndo();
+    l.start = currentTime;
+    syncDurationToLongestLayer();
+    refreshAll();
+  }
+
+  function cutRightSelected() {
+    const l = getSelectedLayer();
+    if (!l || currentTime <= l.start + 0.05 || currentTime >= l.end - 0.05) return;
+    pushUndo();
+    l.end = currentTime;
+    syncDurationToLongestLayer();
+    refreshAll();
+  }
+
   function snapTime(t, ignoreLayerId) {
     const threshold = 10 / pxPerSec;
     const targets = [0, currentTime, project.duration];
@@ -671,16 +715,20 @@
   function seekTo(sec) {
     currentTime = Math.max(0, Math.min(project.duration, sec));
     project.layers.forEach((l) => {
-      if (l.type === "video" && mediaCache[l.mediaId]) {
-        const vid = mediaCache[l.mediaId];
-        const localT = Math.max(0, currentTime - l.start);
+      if ((l.type === "video" || l.type === "audio") && mediaCache[l.mediaId]) {
+        const med = mediaCache[l.mediaId];
+        const spd = l.audioSpeed || 1;
+        const pitchRate = Math.pow(2, (l.audioPitch || 0) / 12);
+        med.playbackRate = Math.max(0.25, Math.min(4, spd * pitchRate));
+        med.volume = Math.max(0, Math.min(1, (l.audioVol ?? 100) / 100));
+        const localT = Math.max(0, currentTime - l.start) * spd;
         const active = currentTime >= l.start && currentTime <= l.end;
         if (isPlaying && active) {
-          if (vid.paused) vid.play().catch(() => {});
-          if (Math.abs(vid.currentTime - localT) > 0.28) vid.currentTime = localT;
+          if (med.paused) med.play().catch(() => {});
+          if (Math.abs(med.currentTime - localT) > 0.28) med.currentTime = localT;
         } else {
-          if (!vid.paused) vid.pause();
-          if (Math.abs(vid.currentTime - localT) > 0.04) vid.currentTime = localT;
+          if (!med.paused) med.pause();
+          if (l.type === "video" && Math.abs(med.currentTime - localT) > 0.04) med.currentTime = localT;
         }
       }
     });
@@ -729,6 +777,8 @@
     document.getElementById("shapeProps").classList.toggle("hidden", layer.type !== "shape");
     document.getElementById("textProps").classList.toggle("hidden", layer.type !== "text");
     document.getElementById("cameraProps").classList.toggle("hidden", layer.type !== "camera");
+    document.getElementById("audioProps").classList.toggle("hidden", layer.type !== "audio" && layer.type !== "video");
+    document.getElementById("ccApplyAllRow").classList.toggle("hidden", !layer.isCC);
 
     if (layer.type === "shape") {
       document.getElementById("propShapeType").value = layer.shapeType || "rect";
@@ -755,19 +805,40 @@
       document.getElementById("propCameraShake").value = layer.cameraShake || 0;
     }
 
+    if (layer.type === "audio" || layer.type === "video") {
+      document.getElementById("propAudioVol").value = layer.audioVol ?? 100;
+      document.getElementById("propAudioPitch").value = layer.audioPitch ?? 0;
+      document.getElementById("propVoiceFilter").value = layer.voiceFilter || "none";
+      document.getElementById("propAudioSpeed").value = layer.audioSpeed ?? 1;
+      document.getElementById("propNoiseReduce").checked = !!layer.noiseReduce;
+      document.getElementById("propVoiceEnhance").checked = !!layer.voiceEnhance;
+    }
+
     document.getElementById("propAnchorX").value = layer.anchorX || 0;
     document.getElementById("propAnchorY").value = layer.anchorY || 0;
     document.getElementById("propFilterPreset").value = layer.filterPreset || "none";
     document.getElementById("propFilterIntensity").value = layer.filterIntensity ?? 100;
+    document.getElementById("propRadialBlur").value = layer.radialBlur || 0;
     document.getElementById("propBrightness").value = layer.brightness ?? 100;
     document.getElementById("propContrast").value = layer.contrast ?? 100;
     document.getElementById("propSaturate").value = layer.saturate ?? 100;
     document.getElementById("propHue").value = layer.hue ?? 0;
     document.getElementById("propTemp").value = layer.temp || 0;
     document.getElementById("propTint").value = layer.tint || 0;
-    document.getElementById("propWheelShadow").value = layer.wheelShadow || "#808080";
-    document.getElementById("propWheelMid").value = layer.wheelMid || "#808080";
-    document.getElementById("propWheelHigh").value = layer.wheelHigh || "#808080";
+    if (window._lrWheels) {
+      window._lrWheels.shadow.setHex(layer.wheelShadow || "#808080");
+      window._lrWheels.mid.setHex(layer.wheelMid || "#808080");
+      window._lrWheels.high.setHex(layer.wheelHigh || "#808080");
+    }
+    document.getElementById("propGradeMaskOnly").checked = !!layer.gradeMaskOnly;
+    document.getElementById("propMaskEnabled").checked = !!layer.maskEnabled;
+    document.getElementById("propMaskShape").value = layer.maskShape || "rect";
+    document.getElementById("propMaskFeather").value = layer.maskFeather || 0;
+    document.getElementById("propMaskX").value = layer.maskX || 0;
+    document.getElementById("propMaskY").value = layer.maskY || 0;
+    document.getElementById("propMaskW").value = layer.maskW || 400;
+    document.getElementById("propMaskH").value = layer.maskH || 400;
+    document.getElementById("propMaskInvert").checked = !!layer.maskInvert;
     document.getElementById("propChromaEnabled").checked = !!layer.chromaEnabled;
     document.getElementById("propChromaColor").value = layer.chromaColor || "#00ff00";
     document.getElementById("propChromaSim").value = layer.chromaSim ?? 35;
@@ -776,6 +847,7 @@
     document.getElementById("propOverlayInt").value = layer.overlayInt ?? 75;
     document.getElementById("propShadowBlur").value = layer.shadowBlur || 0;
     document.getElementById("propShadowColor").value = layer.shadowColor || "#e11d48";
+    document.getElementById("propGlowIntensity").value = layer.glowIntensity ?? 1;
     document.getElementById("propRgbSplit").value = layer.rgbSplit || 0;
     document.getElementById("propGlitch").value = layer.glitch || 0;
     document.getElementById("propVignette").value = layer.vignette || 0;
@@ -812,6 +884,10 @@
     document.getElementById("propRotation").value = Math.round(p.rotation * 10) / 10;
     document.getElementById("propOpacity").value = Math.round(p.opacity);
     document.getElementById("propBlur").value = Math.round(p.blur * 10) / 10;
+
+    document.getElementById("amPadMoveVal").textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
+    document.getElementById("amPadZoomVal").textContent = `${(Math.round(p.scaleX * 100) / 100).toFixed(2)}x`;
+    document.getElementById("amPadRotVal").textContent = `${Math.round(p.rotation)}°`;
 
     document.querySelectorAll(".kf-btn").forEach((btn) => {
       const prop = btn.dataset.kf;
@@ -981,6 +1057,10 @@
         img.src = item.dataUrl;
         mediaCache[id] = img;
         mediaCacheOriginal[id] = img;
+      } else if (item.type === "audio") {
+        const aud = new Audio(item.dataUrl);
+        aud.preload = "auto";
+        mediaCache[id] = aud;
       } else if (item.type === "video") {
         const prevVid = document.createElement("video");
         prevVid.muted = true;
@@ -1254,6 +1334,18 @@
       const factor = e.deltaY < 0 ? 1.1 : 0.9;
       viewScale = Math.max(0.1, Math.min(4, viewScale * factor));
       renderFrame();
+    } else if (e.shiftKey) {
+      const layer = getSelectedLayer();
+      if (!layer) return;
+      e.preventDefault();
+      const p = evaluateLayerProps(layer, currentTime);
+      if (e.altKey) {
+        setAnimatableProp("rotation", Math.round((p.rotation + (e.deltaY < 0 ? 3 : -3)) * 10) / 10);
+      } else {
+        const f = e.deltaY < 0 ? 1.05 : 0.95;
+        setAnimatableProp("scaleX", Math.max(0.05, Number((p.scaleX * f).toFixed(2))));
+        setAnimatableProp("scaleY", Math.max(0.05, Number((p.scaleY * f).toFixed(2))));
+      }
     }
   });
 
@@ -1312,13 +1404,101 @@
     });
 
     document.querySelectorAll(".add-btn").forEach((btn) => {
+      if (btn.id === "btnAutoCC") return;
       btn.onclick = () => {
         const type = btn.dataset.add;
         if (type === "image") document.getElementById("fileImageInput").click();
         else if (type === "video") document.getElementById("fileVideoInput").click();
+        else if (type === "audio") document.getElementById("fileAudioInput").click();
         else addLayer(type);
       };
     });
+
+    document.getElementById("fileAudioInput").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = "";
+      const dataUrl = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(file);
+      });
+      const mediaId = uid();
+      project.media[mediaId] = { type: "audio", dataUrl, name: file.name };
+      const aud = new Audio(dataUrl);
+      aud.onloadedmetadata = () => {
+        mediaCache[mediaId] = aud;
+        const dur = Math.max(1, Math.min(120, Math.round(aud.duration * 10) / 10));
+        addLayer("audio", {
+          name: "🎵 " + file.name,
+          mediaId,
+          end: dur,
+          audioVol: 100,
+          audioPitch: 0,
+          audioSpeed: 1,
+          voiceFilter: "none",
+          noiseReduce: false,
+          voiceEnhance: false,
+        });
+        syncDurationToLongestLayer();
+        refreshAll();
+      };
+    };
+
+    // Auto Subtitle / Caption Modal
+    document.getElementById("btnAutoCC").onclick = () => {
+      document.getElementById("autoCCStart").value = currentTime.toFixed(1);
+      document.getElementById("autoCCModal").classList.remove("hidden");
+    };
+    document.getElementById("btnCancelAutoCC").onclick = () => {
+      document.getElementById("autoCCModal").classList.add("hidden");
+    };
+    document.getElementById("btnGenerateAutoCC").onclick = () => {
+      const raw = document.getElementById("autoCCText").value.trim();
+      if (!raw) return;
+      const lines = raw.split(/\n+|(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+      let t = parseFloat(document.getElementById("autoCCStart").value) || 0;
+      const step = Math.max(0.3, parseFloat(document.getElementById("autoCCStep").value) || 1.5);
+      pushUndo();
+      lines.forEach((line, i) => {
+        project.layers.unshift({
+          id: uid(),
+          name: `CC ${i + 1}: ${line.slice(0, 14)}`,
+          type: "text",
+          isCC: true,
+          visible: true,
+          parentId: "",
+          start: Number(t.toFixed(2)),
+          end: Number((t + step).toFixed(2)),
+          x: 0,
+          y: Math.round(project.height * 0.25),
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          opacity: 100,
+          text: line,
+          fontFamily: "'Arial Black', Impact, sans-serif",
+          fontSize: 64,
+          fontWeight: "800",
+          textColor: "#ffffff",
+          letterSpacing: 1,
+          lineHeight: 1.2,
+          textAlign: "center",
+          textAnim: "wordPop",
+          textAnimDur: Math.min(0.6, step * 0.6),
+          textAnimCurve: "overshoot",
+          textBgColor: "#e11d48",
+          shadowBlur: 18,
+          shadowColor: "#000000",
+          keyframes: {},
+        });
+        t += step;
+      });
+      syncDurationToLongestLayer();
+      document.getElementById("autoCCModal").classList.add("hidden");
+      selectedLayerId = project.layers[0]?.id || null;
+      refreshAll();
+    };
 
     document.getElementById("fileImageInput").onchange = (e) => {
       const file = e.target.files[0];
@@ -1503,17 +1683,25 @@
       ["propTextAnimCurve", "textAnimCurve", String],
       ["propTextBgColor", "textBgColor", String],
       ["propCameraShake", "cameraShake", parseFloat],
+      ["propAudioVol", "audioVol", parseFloat],
+      ["propAudioPitch", "audioPitch", parseFloat],
+      ["propVoiceFilter", "voiceFilter", String],
+      ["propAudioSpeed", "audioSpeed", parseFloat],
       ["propFilterPreset", "filterPreset", String],
       ["propFilterIntensity", "filterIntensity", parseFloat],
+      ["propRadialBlur", "radialBlur", parseFloat],
       ["propBrightness", "brightness", parseFloat],
       ["propContrast", "contrast", parseFloat],
       ["propSaturate", "saturate", parseFloat],
       ["propHue", "hue", parseFloat],
       ["propTemp", "temp", parseFloat],
       ["propTint", "tint", parseFloat],
-      ["propWheelShadow", "wheelShadow", String],
-      ["propWheelMid", "wheelMid", String],
-      ["propWheelHigh", "wheelHigh", String],
+      ["propMaskShape", "maskShape", String],
+      ["propMaskFeather", "maskFeather", parseFloat],
+      ["propMaskX", "maskX", parseFloat],
+      ["propMaskY", "maskY", parseFloat],
+      ["propMaskW", "maskW", parseFloat],
+      ["propMaskH", "maskH", parseFloat],
       ["propChromaColor", "chromaColor", String],
       ["propChromaSim", "chromaSim", parseFloat],
       ["propChromaSmooth", "chromaSmooth", parseFloat],
@@ -1521,6 +1709,7 @@
       ["propOverlayInt", "overlayInt", parseFloat],
       ["propShadowBlur", "shadowBlur", parseFloat],
       ["propShadowColor", "shadowColor", String],
+      ["propGlowIntensity", "glowIntensity", parseFloat],
       ["propRgbSplit", "rgbSplit", parseFloat],
       ["propGlitch", "glitch", parseFloat],
       ["propVignette", "vignette", parseFloat],
@@ -1539,15 +1728,110 @@
       ["propTransOutType", "transOutType", String],
       ["propTransOutDur", "transOutDur", parseFloat],
     ];
+    const ccStyleProps = new Set([
+      "fontFamily", "fontSize", "textColor", "fontWeight", "letterSpacing", "lineHeight",
+      "textAlign", "textAnim", "textAnimDur", "textAnimCurve", "textBgColor", "shadowBlur", "shadowColor"
+    ]);
     directProps.forEach(([elId, prop, parser]) => {
       const el = document.getElementById(elId);
+      if (!el) return;
       const evt = el.tagName === "SELECT" ? "change" : "input";
       el.addEventListener(evt, () => {
         const l = getSelectedLayer();
         if (!l) return;
-        l[prop] = parser(el.value);
-        renderFrame();
+        const val = parser(el.value);
+        l[prop] = val;
+        if (l.isCC && ccStyleProps.has(prop) && document.getElementById("propApplyAllCC").checked) {
+          project.layers.forEach((other) => {
+            if (other.isCC) other[prop] = val;
+          });
+        }
+        scheduleRender();
       });
+    });
+
+    // Lightroom Circular Color Wheels
+    window._lrWheels = {
+      shadow: window.LightroomWheel.create(document.getElementById("wheelShadowCanvas"), (hex) => {
+        const l = getSelectedLayer();
+        if (l) { l.wheelShadow = hex; scheduleRender(); }
+      }),
+      mid: window.LightroomWheel.create(document.getElementById("wheelMidCanvas"), (hex) => {
+        const l = getSelectedLayer();
+        if (l) { l.wheelMid = hex; scheduleRender(); }
+      }),
+      high: window.LightroomWheel.create(document.getElementById("wheelHighCanvas"), (hex) => {
+        const l = getSelectedLayer();
+        if (l) { l.wheelHigh = hex; scheduleRender(); }
+      }),
+    };
+
+    // Alight Motion Rig Pads (Move, Zoom, Rotate)
+    function bindAmPad(el, mode) {
+      el.addEventListener("mousedown", (e) => {
+        const l = getSelectedLayer();
+        if (!l) return;
+        e.preventDefault();
+        pushUndo();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const p = evaluateLayerProps(l, currentTime);
+        const onMove = (me) => {
+          const dx = me.clientX - startX;
+          const dy = me.clientY - startY;
+          if (mode === "move") {
+            setAnimatableProp("x", Math.round(p.x + dx * 2));
+            setAnimatableProp("y", Math.round(p.y + dy * 2));
+          } else if (mode === "zoom") {
+            const f = Math.max(0.05, Number((p.scaleX + dx * 0.01).toFixed(2)));
+            setAnimatableProp("scaleX", f);
+            setAnimatableProp("scaleY", f);
+          } else if (mode === "rot") {
+            setAnimatableProp("rotation", Math.round((p.rotation + dx * 1.2) * 10) / 10);
+          }
+        };
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          refreshTimeline();
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+    }
+    bindAmPad(document.getElementById("amPadMove"), "move");
+    bindAmPad(document.getElementById("amPadZoom"), "zoom");
+    bindAmPad(document.getElementById("amPadRot"), "rot");
+
+    // Shift + Scroll on any numeric input
+    document.querySelectorAll(".num-input").forEach((inp) => {
+      inp.addEventListener("wheel", (e) => {
+        if (!e.shiftKey) return;
+        e.preventDefault();
+        const step = parseFloat(inp.step) || 1;
+        const cur = parseFloat(inp.value) || 0;
+        const next = Number((cur + (e.deltaY < 0 ? step : -step)).toFixed(3));
+        inp.value = next;
+        inp.dispatchEvent(new Event("change"));
+        inp.dispatchEvent(new Event("input"));
+      });
+    });
+
+    [
+      ["propGradeMaskOnly", "gradeMaskOnly"],
+      ["propMaskEnabled", "maskEnabled"],
+      ["propMaskInvert", "maskInvert"],
+      ["propNoiseReduce", "noiseReduce"],
+      ["propVoiceEnhance", "voiceEnhance"],
+    ].forEach(([elId, prop]) => {
+      document.getElementById(elId).onchange = (e) => {
+        const l = getSelectedLayer();
+        if (l) {
+          pushUndo();
+          l[prop] = e.target.checked;
+          scheduleRender();
+        }
+      };
     });
 
     document.getElementById("btnLayerUp").onclick = () => {
@@ -1569,6 +1853,8 @@
     document.getElementById("btnLayerDup").onclick = duplicateSelected;
     document.getElementById("btnLayerDel").onclick = deleteSelected;
     document.getElementById("btnSplitLayer").onclick = splitSelected;
+    document.getElementById("btnCutLeft").onclick = cutLeftSelected;
+    document.getElementById("btnCutRight").onclick = cutRightSelected;
 
     document.getElementById("btnPlayPause").onclick = () => togglePlay();
     document.getElementById("btnStart").onclick = () => seekTo(0);
@@ -1608,7 +1894,9 @@
         e.stopPropagation();
         ctxMenu.classList.add("hidden");
         const act = btn.dataset.ctx;
-        if (act === "split") splitSelected();
+        if (act === "cutLeft") cutLeftSelected();
+        else if (act === "cutRight") cutRightSelected();
+        else if (act === "split") splitSelected();
         else if (act === "duplicate") duplicateSelected();
         else if (act === "up") document.getElementById("btnLayerUp").click();
         else if (act === "down") document.getElementById("btnLayerDown").click();
@@ -1806,6 +2094,10 @@
         deleteSelected();
       } else if (e.key.toLowerCase() === "s") {
         splitSelected();
+      } else if (e.key === "[") {
+        cutLeftSelected();
+      } else if (e.key === "]") {
+        cutRightSelected();
       } else if (e.key.toLowerCase() === "m") {
         addMarkerAtPlayhead();
       } else if (e.key === ",") {
@@ -1839,6 +2131,7 @@
     pushUndo();
     project.layers = project.layers.filter((l) => l.id !== selectedLayerId);
     selectedLayerId = project.layers[0]?.id || null;
+    syncDurationToLongestLayer();
     refreshAll();
   }
 
@@ -1853,7 +2146,8 @@
     l.end = currentTime;
     project.layers.unshift(right);
     selectLayer(right.id);
-    renderFrame();
+    syncDurationToLongestLayer();
+    refreshAll();
   }
 
   async function saveProject() {

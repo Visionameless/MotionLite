@@ -453,19 +453,7 @@ window.MotionEngine = (() => {
 
     ctx.save();
     ctx.translate(-W / 2, -H / 2);
-    if (type === "filmBurn") {
-      ctx.globalCompositeOperation = "screen";
-      const cx = W * (0.2 + 0.6 * (0.5 + 0.5 * Math.sin(globalTime * 2.1)));
-      const cy = H * (0.2 + 0.6 * (0.5 + 0.5 * Math.cos(globalTime * 1.7)));
-      const r = Math.max(W, H) * 0.85;
-      const g = ctx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r);
-      g.addColorStop(0, `rgba(255, 220, 130, ${0.85 * amt})`);
-      g.addColorStop(0.35, `rgba(255, 95, 20, ${0.65 * amt})`);
-      g.addColorStop(0.75, `rgba(190, 15, 25, ${0.35 * amt})`);
-      g.addColorStop(1, "rgba(0, 0, 0, 0)");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-    } else if (type === "lightLeak") {
+    if (type === "lightLeak") {
       ctx.globalCompositeOperation = "screen";
       const shift = Math.sin(globalTime * 1.4) * W * 0.25;
       const g = ctx.createLinearGradient(shift, 0, W + shift, H);
@@ -487,6 +475,53 @@ window.MotionEngine = (() => {
       ctx.fillRect(0, 0, W, H);
     }
     ctx.restore();
+  }
+
+  let maskCanvas = null;
+  let maskCtx = null;
+  function getMaskBuffer(w, h) {
+    if (!maskCanvas) {
+      maskCanvas = document.createElement("canvas");
+      maskCtx = maskCanvas.getContext("2d");
+    }
+    if (maskCanvas.width !== w || maskCanvas.height !== h) {
+      maskCanvas.width = w;
+      maskCanvas.height = h;
+    }
+    maskCtx.clearRect(0, 0, w, h);
+    return { maskCanvas, maskCtx };
+  }
+
+  function applyShapeMask(bCtx, W, H, layer) {
+    const { maskCanvas: mCan, maskCtx: mCtx } = getMaskBuffer(W, H);
+    const mx = W / 2 + (layer.maskX || 0);
+    const my = H / 2 + (layer.maskY || 0);
+    const mw = Math.max(10, layer.maskW || 400);
+    const mh = Math.max(10, layer.maskH || 400);
+    const shape = layer.maskShape || "rect";
+    const feather = Math.max(0, layer.maskFeather || 0);
+
+    mCtx.save();
+    mCtx.translate(mx, my);
+    if (feather > 0) mCtx.filter = `blur(${feather}px)`;
+    mCtx.fillStyle = "#ffffff";
+    mCtx.beginPath();
+    if (shape === "circle") {
+      mCtx.ellipse(0, 0, mw / 2, mh / 2, 0, 0, Math.PI * 2);
+    } else if (shape === "star") {
+      drawStar(mCtx, 0, 0, 5, Math.min(mw, mh) / 2, Math.min(mw, mh) / 4.2);
+    } else if (shape === "polygon") {
+      drawPolygon(mCtx, 0, 0, 6, Math.min(mw, mh) / 2);
+    } else {
+      mCtx.rect(-mw / 2, -mh / 2, mw, mh);
+    }
+    mCtx.fill();
+    mCtx.restore();
+
+    bCtx.save();
+    bCtx.globalCompositeOperation = layer.maskInvert ? "destination-out" : "destination-in";
+    bCtx.drawImage(mCan, 0, 0);
+    bCtx.restore();
   }
 
   function renderScene(ctx, project, globalTime, mediaCache) {
@@ -520,7 +555,7 @@ window.MotionEngine = (() => {
     for (let i = project.layers.length - 1; i >= 0; i--) {
       const layer = project.layers[i];
       if (layer.visible === false) continue;
-      if (layer.type === "null" || layer.type === "camera") continue;
+      if (layer.type === "null" || layer.type === "camera" || layer.type === "audio") continue;
       if (globalTime < layer.start || globalTime > layer.end) continue;
 
       const props = evaluateLayerProps(layer, globalTime);
@@ -536,10 +571,12 @@ window.MotionEngine = (() => {
       const pixelate = layer.pixelate || 0;
       const waveAmp = layer.waveAmp || 0;
       const dirBlur = layer.dirBlur || 0;
+      const radialBlur = layer.radialBlur || 0;
       const scanlines = layer.scanlines || 0;
       const chromaOn = !!layer.chromaEnabled;
+      const maskOn = !!layer.maskEnabled;
       const needsOffscreen =
-        rgbSplit > 0 || glitchAmt > 0 || pixelate > 1 || waveAmp > 0 || dirBlur > 0 || scanlines > 0 || chromaOn;
+        rgbSplit > 0 || glitchAmt > 0 || pixelate > 1 || waveAmp > 0 || dirBlur > 0 || radialBlur > 0 || scanlines > 0 || chromaOn || maskOn;
 
       const oscAmp = layer.oscillateAmp || 0;
       const oscFreq = layer.oscillateFreq || 2;
@@ -581,7 +618,10 @@ window.MotionEngine = (() => {
           targetCtx.shadowColor = layer.shadowColor || "#e11d48";
         }
 
-        renderLayerContent(targetCtx, layer, mediaCache, globalTime - layer.start);
+        const glowPasses = Math.max(1, Math.min(5, layer.glowIntensity || 1));
+        for (let gp = 0; gp < glowPasses; gp++) {
+          renderLayerContent(targetCtx, layer, mediaCache, globalTime - layer.start);
+        }
 
         // Color Wheels & Temp/Tint grading
         const temp = layer.temp || 0;
@@ -625,6 +665,17 @@ window.MotionEngine = (() => {
           applyChromaKey(bCtx, W, H, layer.chromaColor || "#00ff00", layer.chromaSim ?? 35, layer.chromaSmooth ?? 12);
         }
 
+        if (maskOn && layer.gradeMaskOnly) {
+          ctx.save();
+          applyLayerWorldTransform(ctx, layer, project, globalTime);
+          ctx.globalAlpha = finalAlpha;
+          renderLayerContent(ctx, layer, mediaCache, globalTime - layer.start);
+          ctx.restore();
+          applyShapeMask(bCtx, W, H, layer);
+        } else if (maskOn) {
+          applyShapeMask(bCtx, W, H, layer);
+        }
+
         ctx.save();
         ctx.translate(-W / 2, -H / 2);
 
@@ -653,6 +704,18 @@ window.MotionEngine = (() => {
             const off = (dirBlur * b) / 4;
             ctx.drawImage(buf, off, 0);
             ctx.drawImage(buf, -off, 0);
+          }
+          ctx.restore();
+        }
+
+        if (radialBlur > 0) {
+          ctx.save();
+          ctx.globalAlpha = 0.16;
+          for (let rb = 1; rb <= 5; rb++) {
+            const sc = 1 + (radialBlur * 0.004 * rb);
+            const dw = W * sc;
+            const dh = H * sc;
+            ctx.drawImage(buf, (W - dw) / 2, (H - dh) / 2, dw, dh);
           }
           ctx.restore();
         }

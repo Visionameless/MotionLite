@@ -32,6 +32,8 @@
         <select id="gridMode" class="select-mini" title="Jenis Grid Kamera">
           <option value="thirds">Rule of Thirds</option>
           <option value="golden">Golden Ratio</option>
+          <option value="tiktok">TikTok Safe Zone</option>
+          <option value="igReels">IG Reels Safe Zone</option>
           <option value="center">Center + Safe</option>
           <option value="diagonal">Diagonal</option>
           <option value="square">Square 6×6</option>
@@ -78,6 +80,12 @@
           </button>
           <button class="add-btn" data-add="camera" title="Camera Rig 2D">
             <span class="add-icon">🎥</span><span>Camera</span>
+          </button>
+          <button class="add-btn" data-add="audio" title="Import Musik / Suara">
+            <span class="add-icon">🎵</span><span>Audio</span>
+          </button>
+          <button id="btnAutoCC" class="add-btn" title="Auto Subtitle / Caption">
+            <span class="add-icon">💬</span><span>Auto CC</span>
           </button>
         </div>
 
@@ -126,7 +134,9 @@
           <div class="transport-right">
             <button id="btnMagnet" class="btn btn-ghost active" title="Toggle Magnet / Snap Timeline">🧲 Magnet</button>
             <button id="btnAddMarker" class="btn btn-ghost" title="Tambah Marker di Playhead (M)">🚩 Marker</button>
-            <button id="btnSplitLayer" class="btn btn-ghost" title="Split Layer di Playhead (S)">Split</button>
+            <button id="btnCutLeft" class="btn btn-ghost" title="Potong Kiri di Playhead ([)">[ Cut L</button>
+            <button id="btnSplitLayer" class="btn btn-ghost" title="Potong Tengah / Split (S)">✂ Split</button>
+            <button id="btnCutRight" class="btn btn-ghost" title="Potong Kanan di Playhead (])">Cut R ]</button>
             <label class="inline-label">Zoom
               <input id="timelineZoom" type="range" min="40" max="240" value="110" />
             </label>
@@ -174,6 +184,23 @@
                 <option value="exclusion">Exclusion</option>
               </select>
             </div>
+
+            <div class="section-title">Alight Motion Rig Pad (Drag Mouse)</div>
+            <div class="am-pad-grid">
+              <div id="amPadMove" class="am-pad" title="Drag untuk atur Posisi X/Y">
+                <span>⌖ Move</span>
+                <small id="amPadMoveVal">0, 0</small>
+              </div>
+              <div id="amPadZoom" class="am-pad" title="Drag Kiri/Kanan untuk Zoom/Scale">
+                <span>🔍 Zoom</span>
+                <small id="amPadZoomVal">1.00x</small>
+              </div>
+              <div id="amPadRot" class="am-pad" title="Drag memutar untuk Rotate">
+                <span>⟳ Rotate</span>
+                <small id="amPadRotVal">0°</small>
+              </div>
+            </div>
+            <p class="hint">Tip: <b>Shift + Scroll</b> di viewport atau angka untuk ubah Scale/Rotate/Posisi.</p>
 
             <div class="section-title">Move & Transform</div>
             <div class="kf-row" data-prop="x">
@@ -320,6 +347,34 @@
                   <option value="right">Right</option>
                 </select>
               </label>
+              <label id="ccApplyAllRow" class="check-row hidden">
+                <input id="propApplyAllCC" type="checkbox" checked /> Terapkan style ke semua Auto CC
+              </label>
+            </div>
+
+            <div id="audioProps" class="sub-pane hidden">
+              <div class="section-title">Audio & Voice Studio</div>
+              <div class="row-2">
+                <label>Volume % <input id="propAudioVol" type="number" min="0" max="200" step="5" class="num-input" /></label>
+                <label>Pitch (Semi) <input id="propAudioPitch" type="number" min="-12" max="12" step="0.5" class="num-input" /></label>
+              </div>
+              <div class="row-2">
+                <label>Voice Filter
+                  <select id="propVoiceFilter" class="input-full">
+                    <option value="none">None (Original)</option>
+                    <option value="podcast">Warm Podcast</option>
+                    <option value="radio">Radio / Lo-Fi</option>
+                    <option value="telephone">Telephone</option>
+                    <option value="deep">Deep Bass</option>
+                    <option value="crisp">Bright Crisp</option>
+                  </select>
+                </label>
+                <label>Speed <input id="propAudioSpeed" type="number" min="0.5" max="2" step="0.05" class="num-input" /></label>
+              </div>
+              <div class="row-2">
+                <label class="check-row"><input id="propNoiseReduce" type="checkbox" /> Noise Reduction</label>
+                <label class="check-row"><input id="propVoiceEnhance" type="checkbox" /> Voice Enhancer</label>
+              </div>
             </div>
 
             <div id="cameraProps" class="sub-pane hidden">
@@ -347,12 +402,18 @@
               <label>Intensity % <input id="propFilterIntensity" type="number" min="0" max="100" class="num-input" /></label>
             </div>
 
-            <div class="section-title">Color Correction & HSL</div>
+            <div class="section-title">Blur & Radial Blur</div>
             <div class="kf-row" data-prop="blur">
-              <span class="prop-label">Blur (px)</span>
+              <span class="prop-label">Gaussian (px)</span>
               <input id="propBlur" type="number" min="0" max="100" step="0.5" class="num-input" />
               <button class="kf-btn" data-kf="blur" title="Toggle Keyframe">◆</button>
             </div>
+            <div class="row-2">
+              <label>Radial Blur (px) <input id="propRadialBlur" type="number" min="0" max="40" step="1" class="num-input" /></label>
+              <label>Dir Blur (px) <input id="propDirBlur" type="number" min="0" max="40" step="1" class="num-input" /></label>
+            </div>
+
+            <div class="section-title">Color Correction & HSL</div>
             <div class="row-2">
               <label>Bright % <input id="propBrightness" type="number" min="0" max="300" class="num-input" /></label>
               <label>Contrast % <input id="propContrast" type="number" min="0" max="300" class="num-input" /></label>
@@ -366,12 +427,45 @@
               <label>Tint <input id="propTint" type="number" min="-100" max="100" class="num-input" /></label>
             </div>
 
-            <div class="section-title">Color Wheels (Lift / Gamma / Gain)</div>
-            <div class="wheel-grid">
-              <label>Shadows <input id="propWheelShadow" type="color" value="#808080" class="color-input" /></label>
-              <label>Midtones <input id="propWheelMid" type="color" value="#808080" class="color-input" /></label>
-              <label>Highlights <input id="propWheelHigh" type="color" value="#808080" class="color-input" /></label>
+            <div class="section-title">Color Wheels (Lightroom Style)</div>
+            <div class="lr-wheels-row">
+              <div class="lr-wheel-box">
+                <canvas id="wheelShadowCanvas" width="76" height="76"></canvas>
+                <span>Shadows</span>
+              </div>
+              <div class="lr-wheel-box">
+                <canvas id="wheelMidCanvas" width="76" height="76"></canvas>
+                <span>Midtones</span>
+              </div>
+              <div class="lr-wheel-box">
+                <canvas id="wheelHighCanvas" width="76" height="76"></canvas>
+                <span>Highlights</span>
+              </div>
             </div>
+            <label class="check-row"><input id="propGradeMaskOnly" type="checkbox" /> Terapkan Color Grading hanya di dalam Mask</label>
+
+            <div class="section-title">Layer Masking (Bentuk & Feather)</div>
+            <label class="check-row"><input id="propMaskEnabled" type="checkbox" /> Aktifkan Mask Layer</label>
+            <div class="row-2">
+              <label>Shape
+                <select id="propMaskShape" class="input-full">
+                  <option value="rect">Rectangle</option>
+                  <option value="circle">Circle / Ellipse</option>
+                  <option value="star">Star</option>
+                  <option value="polygon">Polygon</option>
+                </select>
+              </label>
+              <label>Feather (px) <input id="propMaskFeather" type="number" min="0" max="100" class="num-input" /></label>
+            </div>
+            <div class="row-2">
+              <label>Mask X <input id="propMaskX" type="number" step="5" class="num-input" /></label>
+              <label>Mask Y <input id="propMaskY" type="number" step="5" class="num-input" /></label>
+            </div>
+            <div class="row-2">
+              <label>Mask W <input id="propMaskW" type="number" min="10" step="10" class="num-input" /></label>
+              <label>Mask H <input id="propMaskH" type="number" min="10" step="10" class="num-input" /></label>
+            </div>
+            <label class="check-row"><input id="propMaskInvert" type="checkbox" /> Invert Mask</label>
 
             <div class="section-title">Chroma Key (Green Screen)</div>
             <label class="check-row"><input id="propChromaEnabled" type="checkbox" /> Aktifkan Chroma Key</label>
@@ -381,23 +475,24 @@
               <label>Smooth <input id="propChromaSmooth" type="number" min="0" max="60" value="12" class="num-input" /></label>
             </div>
 
-            <div class="section-title">Overlay FX (Film Burn / Leak / VHS)</div>
+            <div class="section-title">Glow & Shadow</div>
+            <div class="row-2">
+              <label>Glow Radius <input id="propShadowBlur" type="number" min="0" max="150" class="num-input" /></label>
+              <label>Glow Color <input id="propShadowColor" type="color" class="color-input" /></label>
+            </div>
+            <label class="inline-row">Glow Intensity (1–5) <input id="propGlowIntensity" type="number" min="1" max="5" step="1" value="1" class="num-input" /></label>
+
+            <div class="section-title">Overlay FX (Leak / VHS / Flash)</div>
             <div class="row-2">
               <label>Overlay
                 <select id="propOverlayFx" class="input-full">
                   <option value="none">None</option>
-                  <option value="filmBurn">Film Burn (Organic)</option>
                   <option value="lightLeak">Light Leak Prism</option>
                   <option value="vhs">VHS Retro</option>
                   <option value="flashPulse">Flash Strobe</option>
                 </select>
               </label>
               <label>Intensity % <input id="propOverlayInt" type="number" min="0" max="100" value="75" class="num-input" /></label>
-            </div>
-
-            <div class="row-2">
-              <label>Glow/Shadow <input id="propShadowBlur" type="number" min="0" max="100" class="num-input" /></label>
-              <label>Shadow Color <input id="propShadowColor" type="color" class="color-input" /></label>
             </div>
 
             <div class="section-title">Alight Motion & CapCut FX</div>
@@ -533,17 +628,40 @@
   <!-- HIDDEN FILE INPUTS -->
   <input id="fileImageInput" type="file" accept="image/*" class="hidden" />
   <input id="fileVideoInput" type="file" accept="video/*" class="hidden" />
+  <input id="fileAudioInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" class="hidden" />
   <input id="fileFontInput" type="file" accept=".ttf,.otf,.woff,.woff2" class="hidden" />
 
   <!-- TIMELINE RIGHT-CLICK CONTEXT MENU -->
   <div id="tlContextMenu" class="ctx-menu hidden">
-    <button data-ctx="split">✂ Split di Playhead (S)</button>
+    <button data-ctx="cutLeft">[ Potong Kiri (Trim In)</button>
+    <button data-ctx="split">✂ Potong Tengah / Split (S)</button>
+    <button data-ctx="cutRight">] Potong Kanan (Trim Out)</button>
     <button data-ctx="duplicate">⧉ Duplikat Layer (Ctrl+D)</button>
     <button data-ctx="up">▲ Naikkan Layer</button>
     <button data-ctx="down">▼ Turunkan Layer</button>
     <button data-ctx="toggleVis">👁 Sembunyikan / Tampilkan</button>
     <button data-ctx="marker">🚩 Tambah Marker (M)</button>
     <button data-ctx="delete" class="danger">✕ Hapus Layer (Del)</button>
+  </div>
+
+  <!-- MODAL: AUTO SUBTITLE / CAPTION -->
+  <div id="autoCCModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Auto Subtitle / Caption</h3>
+      <div class="modal-form">
+        <label>Masukkan Naskah / Dialog (dipisah otomatis per baris atau kalimat)
+          <textarea id="autoCCText" rows="5" class="input-full" placeholder="Contoh:&#10;Halo guys selamat datang&#10;Hari ini kita belajar motion graphic&#10;Jangan lupa subscribe!"></textarea>
+        </label>
+        <div class="row-2">
+          <label>Mulai di (detik) <input id="autoCCStart" type="number" min="0" step="0.5" value="0" class="num-input" /></label>
+          <label>Durasi per Caption (s) <input id="autoCCStep" type="number" min="0.3" step="0.1" value="1.5" class="num-input" /></label>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelAutoCC" class="btn btn-ghost">Batal</button>
+        <button id="btnGenerateAutoCC" class="btn btn-primary">Generate Captions</button>
+      </div>
+    </div>
   </div>
 
   <!-- MODAL: NEW PROJECT -->

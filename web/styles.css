@@ -822,3 +822,46 @@ html, body {
   font-size: 11px;
 }
 
+.am-pad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.am-pad {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: move;
+  text-align: center;
+}
+.am-pad:hover { border-color: var(--accent); background: var(--bg-hover); }
+.am-pad span { font-weight: 600; font-size: 11px; }
+.am-pad small { font-family: Consolas, monospace; font-size: 10px; color: var(--text-muted); }
+
+.lr-wheels-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.lr-wheel-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.lr-wheel-box canvas {
+  border-radius: 50%;
+  cursor: crosshair;
+  border: 1px solid var(--border);
+}
+

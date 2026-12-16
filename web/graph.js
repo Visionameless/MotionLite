@@ -165,3 +165,120 @@ window.BezierGraphEditor = (() => {
 
   return { init, setBezier, draw };
 })();
+
+window.LightroomWheel = (() => {
+  function hslToHex(h, s, l) {
+    s /= 100;
+    l /= 100;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n) => {
+      const k = (n + h / 30) % 12;
+      const c = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+      return Math.round(255 * c).toString(16).padStart(2, "0");
+    };
+    return `#${f(0)}${f(8)}${f(4)}`;
+  }
+
+  function hexToHsl(hex) {
+    const clean = (hex || "#808080").replace("#", "");
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+    }
+    return { h, s: s * 100, l: l * 100 };
+  }
+
+  function create(canvas, onChange) {
+    const ctx = canvas.getContext("2d");
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const rad = cx - 3;
+    let currentHex = "#808080";
+    let dragging = false;
+
+    // Pre-render wheel image once
+    const bg = document.createElement("canvas");
+    bg.width = canvas.width;
+    bg.height = canvas.height;
+    const bCtx = bg.getContext("2d");
+    for (let a = 0; a < 360; a += 2) {
+      const start = ((a - 1) * Math.PI) / 180;
+      const end = ((a + 2) * Math.PI) / 180;
+      const grad = bCtx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      grad.addColorStop(0, "#808080");
+      grad.addColorStop(1, `hsl(${a}, 90%, 55%)`);
+      bCtx.fillStyle = grad;
+      bCtx.beginPath();
+      bCtx.moveTo(cx, cy);
+      bCtx.arc(cx, cy, rad, start, end);
+      bCtx.closePath();
+      bCtx.fill();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bg, 0, 0);
+      const { h, s } = hexToHsl(currentHex);
+      const dist = (s / 100) * rad;
+      const ang = (h * Math.PI) / 180;
+      const px = cx + Math.cos(ang) * dist;
+      const py = cy + Math.sin(ang) * dist;
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    function pick(e) {
+      const rect = canvas.getBoundingClientRect();
+      const dx = e.clientX - rect.left - cx;
+      const dy = e.clientY - rect.top - cy;
+      const dist = Math.min(rad, Math.hypot(dx, dy));
+      let deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+      if (deg < 0) deg += 360;
+      const sat = (dist / rad) * 100;
+      currentHex = sat < 6 ? "#808080" : hslToHex(deg, sat, 55);
+      draw();
+      if (onChange) onChange(currentHex);
+    }
+
+    canvas.addEventListener("mousedown", (e) => {
+      dragging = true;
+      pick(e);
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (dragging) pick(e);
+    });
+    window.addEventListener("mouseup", () => {
+      dragging = false;
+    });
+    canvas.addEventListener("dblclick", () => {
+      currentHex = "#808080";
+      draw();
+      if (onChange) onChange(currentHex);
+    });
+
+    draw();
+    return {
+      setHex(hex) {
+        currentHex = hex || "#808080";
+        draw();
+      },
+    };
+  }
+
+  return { create };
+})();
