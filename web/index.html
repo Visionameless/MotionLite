@@ -28,7 +28,14 @@
         <button id="btnRedo" class="btn btn-icon" title="Redo (Ctrl+Y)">↷</button>
         <div class="divider-v"></div>
         <button id="btnToggleGuides" class="btn btn-ghost active" title="Safe Margin & Center Grid">Grid</button>
+        <button id="btnCanvasSnap" class="btn btn-ghost active" title="Toggle Magnet Posisi di Kanvas">🧲 Snap</button>
         <button id="btnZoomFit" class="btn btn-ghost" title="Fit Viewport">Fit</button>
+        <select id="previewQuality" class="select-mini" title="Kualitas Preview (Performa)">
+          <option value="1">Preview 100%</option>
+          <option value="0.5" selected>Preview 50% (Cepat)</option>
+          <option value="0.25">Preview 25% (Ringan)</option>
+        </select>
+        <button id="btnProxyMode" class="btn btn-ghost active" title="Auto Proxy Video 480p (Anti Patah-Patah)">⚡ Proxy</button>
         <button id="btnThemeUI" class="btn btn-ghost" title="Atur Warna & Tema UI">🎨 UI</button>
       </div>
 
@@ -237,19 +244,22 @@
               <textarea id="propText" rows="3" class="input-full"></textarea>
               <div class="row-2">
                 <label>Font
-                  <select id="propFontFamily" class="input-full">
-                    <option value="Inter, Segoe UI, sans-serif">Sans (Inter / Segoe)</option>
-                    <option value="'Arial Black', Impact, sans-serif">Arial Black (Bold)</option>
-                    <option value="Impact, Haettenschweiler, sans-serif">Impact (Poster)</option>
-                    <option value="Georgia, serif">Georgia (Serif)</option>
-                    <option value="'Times New Roman', serif">Times New Roman</option>
-                    <option value="Consolas, monospace">Consolas (Mono)</option>
-                    <option value="'Courier New', monospace">Courier Typewriter</option>
-                    <option value="'Trebuchet MS', sans-serif">Trebuchet Clean</option>
-                    <option value="Verdana, sans-serif">Verdana Wide</option>
-                    <option value="'Brush Script MT', cursive">Brush Script</option>
-                    <option value="'Comic Sans MS', cursive">Comic Casual</option>
-                  </select>
+                  <div style="display:flex;gap:4px;">
+                    <select id="propFontFamily" class="input-full">
+                      <option value="Inter, Segoe UI, sans-serif">Sans (Inter / Segoe)</option>
+                      <option value="'Arial Black', Impact, sans-serif">Arial Black (Bold)</option>
+                      <option value="Impact, Haettenschweiler, sans-serif">Impact (Poster)</option>
+                      <option value="Georgia, serif">Georgia (Serif)</option>
+                      <option value="'Times New Roman', serif">Times New Roman</option>
+                      <option value="Consolas, monospace">Consolas (Mono)</option>
+                      <option value="'Courier New', monospace">Courier Typewriter</option>
+                      <option value="'Trebuchet MS', sans-serif">Trebuchet Clean</option>
+                      <option value="Verdana, sans-serif">Verdana Wide</option>
+                      <option value="'Brush Script MT', cursive">Brush Script</option>
+                      <option value="'Comic Sans MS', cursive">Comic Casual</option>
+                    </select>
+                    <button id="btnAddFont" class="mini-btn" title="Import Custom Font (.ttf/.otf/.woff)">+</button>
+                  </div>
                 </label>
                 <label>Size <input id="propFontSize" type="number" min="8" max="400" class="num-input" /></label>
               </div>
@@ -257,6 +267,10 @@
                 <label>Text Animation
                   <select id="propTextAnim" class="input-full">
                     <option value="none">None</option>
+                    <option value="wordPop">Word Pop (TikTok/IG)</option>
+                    <option value="highlightBox">Highlight Sweep (IG)</option>
+                    <option value="slideMask">Masked Slide Up</option>
+                    <option value="kineticZoom">Kinetic Slam Zoom</option>
                     <option value="typewriter">Typewriter</option>
                     <option value="popIn">Pop In (Bounce)</option>
                     <option value="fadeUp">Fade Up</option>
@@ -267,6 +281,18 @@
                   </select>
                 </label>
                 <label>Anim Dur (s) <input id="propTextAnimDur" type="number" min="0.1" max="10" step="0.1" class="num-input" /></label>
+              </div>
+              <div class="row-2">
+                <label>Anim Curve
+                  <select id="propTextAnimCurve" class="input-full">
+                    <option value="easeOut">Ease Out</option>
+                    <option value="overshoot">Overshoot / Bounce</option>
+                    <option value="snap">Snap (Cepat)</option>
+                    <option value="easeInOut">Ease In-Out</option>
+                    <option value="linear">Linear</option>
+                  </select>
+                </label>
+                <label>Highlight Bg <input id="propTextBgColor" type="color" value="#e11d48" class="color-input" /></label>
               </div>
               <div class="row-2">
                 <label>Color <input id="propTextColor" type="color" class="color-input" /></label>
@@ -280,14 +306,15 @@
               </div>
               <div class="row-2">
                 <label>Spacing <input id="propLetterSpacing" type="number" step="0.5" class="num-input" /></label>
-                <label>Align
-                  <select id="propTextAlign" class="input-full">
-                    <option value="center">Center</option>
-                    <option value="left">Left</option>
-                    <option value="right">Right</option>
-                  </select>
-                </label>
+                <label>Line Height <input id="propLineHeight" type="number" min="0.5" max="3" step="0.05" class="num-input" /></label>
               </div>
+              <label class="inline-row">Align
+                <select id="propTextAlign" class="input-full" style="width:120px;">
+                  <option value="center">Center</option>
+                  <option value="left">Left</option>
+                  <option value="right">Right</option>
+                </select>
+              </label>
             </div>
 
             <div id="cameraProps" class="sub-pane hidden">
@@ -334,7 +361,7 @@
               <label>Shadow Color <input id="propShadowColor" type="color" class="color-input" /></label>
             </div>
 
-            <div class="section-title">Special Effects (AM / CapCut)</div>
+            <div class="section-title">Alight Motion & CapCut FX</div>
             <div class="row-2">
               <label>RGB Split (px) <input id="propRgbSplit" type="number" min="0" max="50" step="1" class="num-input" /></label>
               <label>Glitch % <input id="propGlitch" type="number" min="0" max="100" step="1" class="num-input" /></label>
@@ -342,6 +369,22 @@
             <div class="row-2">
               <label>Vignette % <input id="propVignette" type="number" min="0" max="100" step="1" class="num-input" /></label>
               <label>Film Grain % <input id="propGrain" type="number" min="0" max="100" step="1" class="num-input" /></label>
+            </div>
+            <div class="row-2">
+              <label>Oscillate (px) <input id="propOscillateAmp" type="number" min="0" max="100" step="1" class="num-input" /></label>
+              <label>Oscillate Hz <input id="propOscillateFreq" type="number" min="0.1" max="15" step="0.5" class="num-input" /></label>
+            </div>
+            <div class="row-2">
+              <label>Swing (deg) <input id="propSwingAmp" type="number" min="0" max="60" step="1" class="num-input" /></label>
+              <label>Swing Hz <input id="propSwingFreq" type="number" min="0.1" max="15" step="0.5" class="num-input" /></label>
+            </div>
+            <div class="row-2">
+              <label>Wave Warp <input id="propWaveAmp" type="number" min="0" max="50" step="1" class="num-input" /></label>
+              <label>Dir Blur (px) <input id="propDirBlur" type="number" min="0" max="40" step="1" class="num-input" /></label>
+            </div>
+            <div class="row-2">
+              <label>Scanlines % <input id="propScanlines" type="number" min="0" max="100" step="5" class="num-input" /></label>
+              <label>Invert % <input id="propInvert" type="number" min="0" max="100" step="5" class="num-input" /></label>
             </div>
             <label class="inline-row">Pixelate / Mosaic (px) <input id="propPixelate" type="number" min="0" max="60" step="1" class="num-input" /></label>
           </div>
@@ -451,6 +494,18 @@
   <!-- HIDDEN FILE INPUTS -->
   <input id="fileImageInput" type="file" accept="image/*" class="hidden" />
   <input id="fileVideoInput" type="file" accept="video/*" class="hidden" />
+  <input id="fileFontInput" type="file" accept=".ttf,.otf,.woff,.woff2" class="hidden" />
+
+  <!-- TIMELINE RIGHT-CLICK CONTEXT MENU -->
+  <div id="tlContextMenu" class="ctx-menu hidden">
+    <button data-ctx="split">✂ Split di Playhead (S)</button>
+    <button data-ctx="duplicate">⧉ Duplikat Layer (Ctrl+D)</button>
+    <button data-ctx="up">▲ Naikkan Layer</button>
+    <button data-ctx="down">▼ Turunkan Layer</button>
+    <button data-ctx="toggleVis">👁 Sembunyikan / Tampilkan</button>
+    <button data-ctx="marker">🚩 Tambah Marker (M)</button>
+    <button data-ctx="delete" class="danger">✕ Hapus Layer (Del)</button>
+  </div>
 
   <!-- MODAL: NEW PROJECT -->
   <div id="newProjectModal" class="modal hidden">

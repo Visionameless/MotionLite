@@ -173,6 +173,7 @@ window.MotionEngine = (() => {
     if (hue !== 0) filters.push(`hue-rotate(${hue}deg)`);
     if (sepia > 0) filters.push(`sepia(${sepia}%)`);
     if (gray > 0) filters.push(`grayscale(${gray}%)`);
+    if ((layer.invert || 0) > 0) filters.push(`invert(${layer.invert}%)`);
 
     return filters.length ? filters.join(" ") : "none";
   }
@@ -257,6 +258,14 @@ window.MotionEngine = (() => {
 
   const lastVideoFrame = {};
 
+  const CURVE_MAP = {
+    linear: [0, 0, 1, 1],
+    easeOut: [0, 0, 0.58, 1],
+    easeInOut: [0.42, 0, 0.58, 1],
+    snap: [0.16, 1, 0.3, 1],
+    overshoot: [0.34, 1.56, 0.64, 1],
+  };
+
   function renderLayerContent(ctx, layer, mediaCache, localTime = 0) {
     if (layer.type === "shape") {
       const w = layer.width || 240;
@@ -290,7 +299,9 @@ window.MotionEngine = (() => {
       const family = layer.fontFamily || "Inter, Segoe UI, sans-serif";
       const anim = layer.textAnim || "none";
       const animDur = Math.max(0.1, layer.textAnimDur || 1.0);
+      const bz = CURVE_MAP[layer.textAnimCurve || "easeOut"] || CURVE_MAP.easeOut;
       const p = clamp(localTime / animDur, 0, 1);
+      const eased = evalCubicBezier(p, bz[0], bz[1], bz[2], bz[3]);
 
       ctx.font = `${weight} ${size}px ${family}`;
       ctx.fillStyle = layer.textColor || "#ffffff";
@@ -299,22 +310,47 @@ window.MotionEngine = (() => {
 
       let spacing = layer.letterSpacing || 0;
       if (anim === "tracking") {
-        const e = evalCubicBezier(p, 0.16, 1, 0.3, 1);
-        spacing = spacing + (1 - e) * 40;
+        spacing = spacing + (1 - eased) * 40;
       }
       if ("letterSpacing" in ctx) ctx.letterSpacing = `${spacing}px`;
 
       let rawText = layer.text || "";
+      const lineHeight = size * (layer.lineHeight || 1.2);
+      const lines = rawText.split("\n");
+      const totalH = lines.length * lineHeight;
+      const startY = -((lines.length - 1) * lineHeight) / 2;
+
       if (anim === "typewriter") {
         const count = Math.floor(p * rawText.length + 0.001);
         rawText = rawText.slice(0, count);
       } else if (anim === "popIn") {
-        const e = evalCubicBezier(p, 0.34, 1.56, 0.64, 1);
-        ctx.scale(e, e);
+        ctx.scale(eased, eased);
+      } else if (anim === "kineticZoom") {
+        const sc = 2.6 - 1.6 * eased;
+        ctx.scale(sc, sc);
+        ctx.globalAlpha *= clamp(p * 2.2, 0, 1);
       } else if (anim === "fadeUp") {
-        const e = evalCubicBezier(p, 0.16, 1, 0.3, 1);
-        ctx.globalAlpha *= e;
-        ctx.translate(0, (1 - e) * 60);
+        ctx.globalAlpha *= eased;
+        ctx.translate(0, (1 - eased) * 60);
+      } else if (anim === "slideMask") {
+        const maxW = Math.max(...lines.map((l) => ctx.measureText(l).width), 200) + 80;
+        ctx.beginPath();
+        ctx.rect(-maxW / 2, -totalH / 2 - 12, maxW, totalH + 24);
+        ctx.clip();
+        ctx.translate(0, (1 - eased) * (totalH + 20));
+      } else if (anim === "highlightBox") {
+        const maxW = Math.max(...lines.map((l) => ctx.measureText(l).width), 120) + 40;
+        ctx.save();
+        ctx.fillStyle = layer.textBgColor || "#e11d48";
+        ctx.fillRect(-maxW / 2, -totalH / 2 - 8, maxW * eased, totalH + 16);
+        ctx.restore();
+      } else if (anim === "wordPop") {
+        const words = rawText.split(/\s+/);
+        const visibleCount = Math.max(1, Math.ceil(p * words.length));
+        rawText = words.slice(0, visibleCount).join(" ");
+        const wordFrac = (p * words.length) % 1;
+        const popScale = p >= 1 ? 1 : 0.85 + 0.25 * evalCubicBezier(wordFrac, 0.34, 1.56, 0.64, 1);
+        ctx.scale(popScale, popScale);
       } else if (anim === "wave") {
         ctx.translate(0, Math.sin(localTime * 5) * 14);
       } else if (anim === "glitch" && p < 1) {
@@ -324,11 +360,10 @@ window.MotionEngine = (() => {
         if (flick < -0.55) ctx.globalAlpha *= 0.25;
       }
 
-      const lines = rawText.split("\n");
-      const lineHeight = size * 1.2;
-      const startY = -((lines.length - 1) * lineHeight) / 2;
-      lines.forEach((line, idx) => {
-        ctx.fillText(line, 0, startY + idx * lineHeight);
+      const drawLines = rawText.split("\n");
+      const dStartY = -((drawLines.length - 1) * lineHeight) / 2;
+      drawLines.forEach((line, idx) => {
+        ctx.fillText(line, 0, dStartY + idx * lineHeight);
       });
     } else if (layer.type === "image") {
       const media = mediaCache[layer.mediaId];
@@ -423,7 +458,18 @@ window.MotionEngine = (() => {
       const rgbSplit = layer.rgbSplit || 0;
       const glitchAmt = Math.max(layer.glitch || 0, trans.glitchBoost);
       const pixelate = layer.pixelate || 0;
-      const needsOffscreen = rgbSplit > 0 || glitchAmt > 0 || pixelate > 1;
+      const waveAmp = layer.waveAmp || 0;
+      const dirBlur = layer.dirBlur || 0;
+      const scanlines = layer.scanlines || 0;
+      const needsOffscreen = rgbSplit > 0 || glitchAmt > 0 || pixelate > 1 || waveAmp > 0 || dirBlur > 0 || scanlines > 0;
+
+      const oscAmp = layer.oscillateAmp || 0;
+      const oscFreq = layer.oscillateFreq || 2;
+      const oscY = oscAmp > 0 ? Math.sin(globalTime * Math.PI * 2 * oscFreq) * oscAmp : 0;
+
+      const swAmp = layer.swingAmp || 0;
+      const swFreq = layer.swingFreq || 1.5;
+      const swRot = swAmp > 0 ? Math.sin(globalTime * Math.PI * 2 * swFreq) * swAmp : 0;
 
       const drawLayerInto = (targetCtx) => {
         targetCtx.save();
@@ -442,8 +488,8 @@ window.MotionEngine = (() => {
           targetCtx.clip();
         }
 
-        targetCtx.translate(trans.dx, trans.dy);
-        targetCtx.rotate((trans.rot * Math.PI) / 180);
+        targetCtx.translate(trans.dx, trans.dy + oscY);
+        targetCtx.rotate(((trans.rot + swRot) * Math.PI) / 180);
         targetCtx.scale(trans.scale, trans.scale);
 
         applyLayerWorldTransform(targetCtx, layer, project, globalTime);
@@ -473,7 +519,13 @@ window.MotionEngine = (() => {
         ctx.save();
         ctx.translate(-W / 2, -H / 2);
 
-        if (pixelate > 1) {
+        if (waveAmp > 0) {
+          const stripH = 16;
+          for (let y = 0; y < H; y += stripH) {
+            const wx = Math.sin(y * 0.025 + globalTime * 6) * waveAmp;
+            ctx.drawImage(buf, 0, y, W, stripH, wx, y, W, stripH);
+          }
+        } else if (pixelate > 1) {
           const sw = Math.max(4, Math.floor(W / pixelate));
           const sh = Math.max(4, Math.floor(H / pixelate));
           const { fxCanvas: pBuf, fxCtx: pCtx } = getFxBuffer(sw, sh);
@@ -483,6 +535,26 @@ window.MotionEngine = (() => {
           ctx.imageSmoothingEnabled = true;
         } else {
           ctx.drawImage(buf, 0, 0);
+        }
+
+        if (dirBlur > 0) {
+          ctx.save();
+          ctx.globalAlpha = 0.22;
+          for (let b = 1; b <= 4; b++) {
+            const off = (dirBlur * b) / 4;
+            ctx.drawImage(buf, off, 0);
+            ctx.drawImage(buf, -off, 0);
+          }
+          ctx.restore();
+        }
+
+        if (scanlines > 0) {
+          ctx.save();
+          ctx.fillStyle = `rgba(0,0,0,${clamp(scanlines / 100, 0, 0.85)})`;
+          for (let y = 0; y < H; y += 6) {
+            ctx.fillRect(0, y, W, 2);
+          }
+          ctx.restore();
         }
 
         if (rgbSplit > 0 || glitchAmt > 0) {

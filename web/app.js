@@ -10,6 +10,11 @@
   let isLooping = true;
   let showGuides = true;
   let isMagnet = true;
+  let isCanvasSnap = true;
+  let isProxyMode = true;
+  let previewScale = 0.5;
+  let snapGuideX = null;
+  let snapGuideY = null;
   let pxPerSec = 110;
   let mediaCache = {};
   let renderQueued = false;
@@ -100,8 +105,8 @@
   function fitViewport() {
     const box = document.getElementById("viewportContainer").getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return;
-    previewCanvas.width = box.width;
-    previewCanvas.height = box.height;
+    previewCanvas.width = Math.max(1, Math.round(box.width * previewScale));
+    previewCanvas.height = Math.max(1, Math.round(box.height * previewScale));
     overlayCanvas.width = box.width;
     overlayCanvas.height = box.height;
     const pad = 44;
@@ -117,6 +122,7 @@
     pCtx.clearRect(0, 0, cw, ch);
 
     pCtx.save();
+    pCtx.scale(previewScale, previewScale);
     pCtx.translate(viewOffsetX - (project.width * viewScale) / 2, viewOffsetY - (project.height * viewScale) / 2);
     pCtx.scale(viewScale, viewScale);
 
@@ -157,6 +163,29 @@
       oCtx.lineTo(viewOffsetX, compTop + compH);
       oCtx.moveTo(compLeft, viewOffsetY);
       oCtx.lineTo(compLeft + compW, viewOffsetY);
+      oCtx.stroke();
+      oCtx.restore();
+    }
+
+    if (snapGuideX !== null) {
+      oCtx.save();
+      oCtx.strokeStyle = "#38bdf8";
+      oCtx.lineWidth = 1;
+      const sx = viewOffsetX + snapGuideX * viewScale;
+      oCtx.beginPath();
+      oCtx.moveTo(sx, compTop);
+      oCtx.lineTo(sx, compTop + compH);
+      oCtx.stroke();
+      oCtx.restore();
+    }
+    if (snapGuideY !== null) {
+      oCtx.save();
+      oCtx.strokeStyle = "#38bdf8";
+      oCtx.lineWidth = 1;
+      const sy = viewOffsetY + snapGuideY * viewScale;
+      oCtx.beginPath();
+      oCtx.moveTo(compLeft, sy);
+      oCtx.lineTo(compLeft + compW, sy);
       oCtx.stroke();
       oCtx.restore();
     }
@@ -465,7 +494,18 @@
       hRight.className = "tl-handle right";
       bar.append(hLeft, hRight);
 
+      bar.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        selectLayer(layer.id);
+        const menu = document.getElementById("tlContextMenu");
+        menu.style.left = Math.min(window.innerWidth - 200, e.clientX) + "px";
+        menu.style.top = Math.min(window.innerHeight - 230, e.clientY) + "px";
+        menu.classList.remove("hidden");
+      });
+
       bar.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
         e.stopPropagation();
         selectLayer(layer.id);
         const startX = e.clientX;
@@ -647,9 +687,12 @@
       document.getElementById("propTextColor").value = layer.textColor || "#ffffff";
       document.getElementById("propFontWeight").value = layer.fontWeight || "600";
       document.getElementById("propLetterSpacing").value = layer.letterSpacing || 0;
+      document.getElementById("propLineHeight").value = layer.lineHeight ?? 1.2;
       document.getElementById("propTextAlign").value = layer.textAlign || "center";
       document.getElementById("propTextAnim").value = layer.textAnim || "none";
       document.getElementById("propTextAnimDur").value = layer.textAnimDur ?? 1.0;
+      document.getElementById("propTextAnimCurve").value = layer.textAnimCurve || "easeOut";
+      document.getElementById("propTextBgColor").value = layer.textBgColor || "#e11d48";
     } else if (layer.type === "camera") {
       document.getElementById("propCameraShake").value = layer.cameraShake || 0;
     }
@@ -668,6 +711,14 @@
     document.getElementById("propGlitch").value = layer.glitch || 0;
     document.getElementById("propVignette").value = layer.vignette || 0;
     document.getElementById("propGrain").value = layer.grain || 0;
+    document.getElementById("propOscillateAmp").value = layer.oscillateAmp || 0;
+    document.getElementById("propOscillateFreq").value = layer.oscillateFreq ?? 2;
+    document.getElementById("propSwingAmp").value = layer.swingAmp || 0;
+    document.getElementById("propSwingFreq").value = layer.swingFreq ?? 1.5;
+    document.getElementById("propWaveAmp").value = layer.waveAmp || 0;
+    document.getElementById("propDirBlur").value = layer.dirBlur || 0;
+    document.getElementById("propScanlines").value = layer.scanlines || 0;
+    document.getElementById("propInvert").value = layer.invert || 0;
     document.getElementById("propPixelate").value = layer.pixelate || 0;
 
     document.getElementById("propTransInType").value = layer.transInType || "none";
@@ -1110,8 +1161,13 @@
         return;
       }
 
-      const brPt = toScreen(box.w / 2, box.h / 2);
-      if (Math.hypot(sx - brPt.x, sy - brPt.y) < 12) {
+      const corners = [
+        toScreen(-box.w / 2, -box.h / 2),
+        toScreen(box.w / 2, -box.h / 2),
+        toScreen(box.w / 2, box.h / 2),
+        toScreen(-box.w / 2, box.h / 2),
+      ];
+      if (corners.some((pt) => Math.hypot(sx - pt.x, sy - pt.y) < 12)) {
         pushUndo();
         const center = toScreen(0, 0);
         const startDist = Math.max(10, Math.hypot(sx - center.x, sy - center.y));
@@ -1141,10 +1197,8 @@
       pushUndo();
       const p = evaluateLayerProps(hit, currentTime);
       vpDrag = { mode: "move", startX: sx, startY: sy, origX: p.x, origY: p.y };
-    } else if (layer) {
-      pushUndo();
-      const p = evaluateLayerProps(layer, currentTime);
-      vpDrag = { mode: "move", startX: sx, startY: sy, origX: p.x, origY: p.y };
+    } else {
+      selectLayer(null);
     }
   });
 
@@ -1158,12 +1212,35 @@
     if (vpDrag.mode === "pan") {
       viewOffsetX = vpDrag.origOX + (sx - vpDrag.startX);
       viewOffsetY = vpDrag.origOY + (sy - vpDrag.startY);
-      renderFrame();
+      scheduleRender();
     } else if (vpDrag.mode === "move" && layer) {
       const dx = (sx - vpDrag.startX) / viewScale;
       const dy = (sy - vpDrag.startY) / viewScale;
-      setAnimatableProp("x", Math.round(vpDrag.origX + dx));
-      setAnimatableProp("y", Math.round(vpDrag.origY + dy));
+      let nx = Math.round(vpDrag.origX + dx);
+      let ny = Math.round(vpDrag.origY + dy);
+      snapGuideX = null;
+      snapGuideY = null;
+      if (isCanvasSnap) {
+        const thresh = 14 / viewScale;
+        const xTargets = [0, -project.width * 0.42, project.width * 0.42];
+        const yTargets = [0, -project.height * 0.42, project.height * 0.42];
+        for (const tx of xTargets) {
+          if (Math.abs(nx - tx) < thresh) {
+            nx = Math.round(tx);
+            snapGuideX = tx;
+            break;
+          }
+        }
+        for (const ty of yTargets) {
+          if (Math.abs(ny - ty) < thresh) {
+            ny = Math.round(ty);
+            snapGuideY = ty;
+            break;
+          }
+        }
+      }
+      setAnimatableProp("x", nx);
+      setAnimatableProp("y", ny);
     } else if (vpDrag.mode === "rotate" && layer) {
       const ang = Math.atan2(sy - vpDrag.center.y, sx - vpDrag.center.x);
       const deg = ((ang - vpDrag.startAngle) * 180) / Math.PI;
@@ -1179,7 +1256,10 @@
   window.addEventListener("mouseup", () => {
     if (vpDrag) {
       vpDrag = null;
+      snapGuideX = null;
+      snapGuideY = null;
       refreshTimeline();
+      renderOverlay();
     }
   });
 
@@ -1279,30 +1359,75 @@
       e.target.value = "";
     };
 
-    document.getElementById("fileVideoInput").onchange = (e) => {
+    document.getElementById("fileVideoInput").onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const mediaId = uid();
-        project.media[mediaId] = { type: "video", dataUrl: reader.result, name: file.name };
-        const vid = document.createElement("video");
-        vid.muted = true;
-        vid.playsInline = true;
-        vid.onloadeddata = () => {
-          mediaCache[mediaId] = vid;
-          const scaleFit = Math.min(900 / vid.videoWidth, 900 / vid.videoHeight, 1);
-          addLayer("video", {
-            name: file.name,
-            mediaId,
-            width: Math.round(vid.videoWidth * scaleFit),
-            height: Math.round(vid.videoHeight * scaleFit),
-          });
-        };
-        vid.src = reader.result;
-      };
-      reader.readAsDataURL(file);
       e.target.value = "";
+      const pill = document.getElementById("ffmpegStatus");
+      let dataUrl = null;
+
+      if (isProxyMode) {
+        pill.textContent = "Membuat Proxy...";
+        try {
+          const res = await fetch("/api/proxy", { method: "POST", body: file });
+          const d = await res.json();
+          if (d.ok && d.dataUrl) dataUrl = d.dataUrl;
+        } catch {}
+        pill.textContent = "FFmpeg Ready";
+      }
+
+      if (!dataUrl) {
+        dataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.readAsDataURL(file);
+        });
+      }
+
+      const mediaId = uid();
+      project.media[mediaId] = { type: "video", dataUrl, name: file.name };
+      const vid = document.createElement("video");
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.onloadeddata = () => {
+        mediaCache[mediaId] = vid;
+        const scaleFit = Math.min(900 / vid.videoWidth, 900 / vid.videoHeight, 1);
+        addLayer("video", {
+          name: file.name,
+          mediaId,
+          width: Math.round(vid.videoWidth * scaleFit),
+          height: Math.round(vid.videoHeight * scaleFit),
+        });
+      };
+      vid.onseeked = () => scheduleRender();
+      vid.src = dataUrl;
+    };
+
+    document.getElementById("btnAddFont").onclick = () => {
+      document.getElementById("fileFontInput").click();
+    };
+    document.getElementById("fileFontInput").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = "";
+      const fontName = file.name.replace(/\.(ttf|otf|woff2?)$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const buf = await file.arrayBuffer();
+      const ff = new FontFace(fontName, buf);
+      await ff.load();
+      document.fonts.add(ff);
+
+      const sel = document.getElementById("propFontFamily");
+      const opt = document.createElement("option");
+      opt.value = fontName;
+      opt.textContent = `${fontName} (Custom)`;
+      sel.appendChild(opt);
+      sel.value = fontName;
+
+      const l = getSelectedLayer();
+      if (l && l.type === "text") {
+        l.fontFamily = fontName;
+        scheduleRender();
+      }
     };
 
     document.getElementById("propName").oninput = (e) => {
@@ -1382,9 +1507,12 @@
       ["propTextColor", "textColor", String],
       ["propFontWeight", "fontWeight", String],
       ["propLetterSpacing", "letterSpacing", parseFloat],
+      ["propLineHeight", "lineHeight", parseFloat],
       ["propTextAlign", "textAlign", String],
       ["propTextAnim", "textAnim", String],
       ["propTextAnimDur", "textAnimDur", parseFloat],
+      ["propTextAnimCurve", "textAnimCurve", String],
+      ["propTextBgColor", "textBgColor", String],
       ["propCameraShake", "cameraShake", parseFloat],
       ["propFilterPreset", "filterPreset", String],
       ["propFilterIntensity", "filterIntensity", parseFloat],
@@ -1398,6 +1526,14 @@
       ["propGlitch", "glitch", parseFloat],
       ["propVignette", "vignette", parseFloat],
       ["propGrain", "grain", parseFloat],
+      ["propOscillateAmp", "oscillateAmp", parseFloat],
+      ["propOscillateFreq", "oscillateFreq", parseFloat],
+      ["propSwingAmp", "swingAmp", parseFloat],
+      ["propSwingFreq", "swingFreq", parseFloat],
+      ["propWaveAmp", "waveAmp", parseFloat],
+      ["propDirBlur", "dirBlur", parseFloat],
+      ["propScanlines", "scanlines", parseFloat],
+      ["propInvert", "invert", parseFloat],
       ["propPixelate", "pixelate", parseFloat],
       ["propTransInType", "transInType", String],
       ["propTransInDur", "transInDur", parseFloat],
@@ -1452,6 +1588,50 @@
       e.target.classList.toggle("active", showGuides);
       renderOverlay();
     };
+    document.getElementById("btnCanvasSnap").onclick = (e) => {
+      isCanvasSnap = !isCanvasSnap;
+      e.target.classList.toggle("active", isCanvasSnap);
+    };
+    document.getElementById("previewQuality").onchange = (e) => {
+      previewScale = parseFloat(e.target.value) || 0.5;
+      fitViewport();
+    };
+    document.getElementById("btnProxyMode").onclick = (e) => {
+      isProxyMode = !isProxyMode;
+      e.target.classList.toggle("active", isProxyMode);
+    };
+
+    // Context menu & empty space deselect
+    const ctxMenu = document.getElementById("tlContextMenu");
+    window.addEventListener("click", () => ctxMenu.classList.add("hidden"));
+    ctxMenu.querySelectorAll("button").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        ctxMenu.classList.add("hidden");
+        const act = btn.dataset.ctx;
+        if (act === "split") splitSelected();
+        else if (act === "duplicate") duplicateSelected();
+        else if (act === "up") document.getElementById("btnLayerUp").click();
+        else if (act === "down") document.getElementById("btnLayerDown").click();
+        else if (act === "marker") addMarkerAtPlayhead();
+        else if (act === "delete") deleteSelected();
+        else if (act === "toggleVis") {
+          const l = getSelectedLayer();
+          if (l) {
+            pushUndo();
+            l.visible = l.visible === false ? true : false;
+            refreshAll();
+          }
+        }
+      };
+    });
+
+    layerListEl.addEventListener("mousedown", (e) => {
+      if (e.target === layerListEl) selectLayer(null);
+    });
+    timelineTracksWrap.addEventListener("mousedown", (e) => {
+      if (e.target === timelineTracksWrap || e.target === timelineTracksEl) selectLayer(null);
+    });
     document.getElementById("btnZoomFit").onclick = fitViewport;
     document.getElementById("btnUndo").onclick = undo;
     document.getElementById("btnRedo").onclick = redo;
@@ -1563,6 +1743,9 @@
       } else if (e.ctrlKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         saveProject();
+      } else if (e.key === "Escape") {
+        selectLayer(null);
+        document.getElementById("tlContextMenu").classList.add("hidden");
       } else if (e.key === "Delete") {
         deleteSelected();
       } else if (e.key.toLowerCase() === "s") {

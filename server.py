@@ -222,6 +222,37 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(e)}, 500)
             return
 
+        if path == "/api/proxy":
+            try:
+                ffmpeg_bin = find_ffmpeg()
+                if not ffmpeg_bin:
+                    self._send_json({"ok": False, "error": "FFmpeg tidak ditemukan"}, 400)
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                tmp_dir = Path(tempfile.mkdtemp(prefix="ml_proxy_"))
+                in_file = tmp_dir / "input.mp4"
+                out_file = tmp_dir / "proxy.mp4"
+                in_file.write_bytes(raw)
+                cmd = [
+                    ffmpeg_bin, "-y", "-i", str(in_file),
+                    "-vf", "scale='min(640,iw)':-2",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                    "-g", "1", "-pix_fmt", "yuv420p", "-an",
+                    str(out_file)
+                ]
+                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                if proc.returncode != 0 or not out_file.exists():
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                    self._send_json({"ok": False, "error": "Gagal membuat proxy"}, 500)
+                    return
+                b64 = base64.b64encode(out_file.read_bytes()).decode("ascii")
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                self._send_json({"ok": True, "dataUrl": f"data:video/mp4;base64,{b64}"})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
         if path == "/api/export/start":
             try:
                 ffmpeg_bin = find_ffmpeg()
