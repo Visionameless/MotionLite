@@ -17,10 +17,12 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
 PROJECTS_DIR = Path.home() / "Documents" / "MotionLite Projects"
+ELEMENTS_DIR = Path.home() / "Documents" / "MotionLite Elements"
 EXPORTS_DIR = Path.home() / "Videos" / "MotionLite Exports"
 EDGE_PROFILE_DIR = APP_DIR / "EdgeProfile"
 
 PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+ELEMENTS_DIR.mkdir(parents=True, exist_ok=True)
 EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 EXPORT_SESSIONS = {}
@@ -92,6 +94,8 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
         if path == "/api/projects":
             files = []
             for p in sorted(PROJECTS_DIR.glob("*.mlproj"), key=lambda x: x.stat().st_mtime, reverse=True):
+                if p.name == "_autosave_recovery.mlproj":
+                    continue
                 meta = {"width": 1080, "height": 1920, "fps": 24, "duration": 5, "layers": 0}
                 try:
                     data = json.loads(p.read_text(encoding="utf-8"))
@@ -111,6 +115,29 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
                     **meta,
                 })
             self._send_json({"projects": files})
+            return
+
+        if path == "/api/project/autosave-check":
+            auto_file = PROJECTS_DIR / "_autosave_recovery.mlproj"
+            if auto_file.exists():
+                try:
+                    data = json.loads(auto_file.read_text(encoding="utf-8"))
+                    self._send_json({"exists": True, "project": data, "modified": int(auto_file.stat().st_mtime)})
+                    return
+                except Exception:
+                    pass
+            self._send_json({"exists": False})
+            return
+
+        if path == "/api/elements":
+            elems = []
+            for p in sorted(ELEMENTS_DIR.glob("*.mlelem"), key=lambda x: x.stat().st_mtime, reverse=True):
+                try:
+                    data = json.loads(p.read_text(encoding="utf-8"))
+                    elems.append({"name": p.stem, "filename": p.name, "element": data})
+                except Exception:
+                    pass
+            self._send_json({"elements": elems})
             return
 
         if path == "/api/project":
@@ -172,6 +199,40 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
                 target = PROJECTS_DIR / f"{safe}.mlproj"
                 target.write_text(json.dumps(payload.get("project", {}), indent=2), encoding="utf-8")
                 self._send_json({"ok": True, "path": str(target), "name": safe})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/project/autosave":
+            try:
+                payload = self._read_json()
+                auto_file = PROJECTS_DIR / "_autosave_recovery.mlproj"
+                auto_file.write_text(json.dumps(payload.get("project", {})), encoding="utf-8")
+                self._send_json({"ok": True})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/element/save":
+            try:
+                payload = self._read_json()
+                name = (payload.get("name") or "Element").strip()
+                safe = "".join(c for c in name if c not in r'\/:*?"<>|').strip() or "Element"
+                target = ELEMENTS_DIR / f"{safe}.mlelem"
+                target.write_text(json.dumps(payload.get("element", {}), indent=2), encoding="utf-8")
+                self._send_json({"ok": True, "name": safe, "filename": target.name})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/element/delete":
+            try:
+                payload = self._read_json()
+                safe_name = Path(payload.get("filename", "")).name
+                target = ELEMENTS_DIR / safe_name
+                if target.exists() and target.suffix == ".mlelem":
+                    target.unlink()
+                self._send_json({"ok": True})
             except Exception as e:
                 self._send_json({"ok": False, "error": str(e)}, 500)
             return
@@ -271,6 +332,7 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
                         "format": payload.get("format", "mp4"),
                         "name": payload.get("name", "MotionLite_Export"),
                         "crf": int(payload.get("crf", 17)),
+                        "bitrate": payload.get("bitrate", ""),
                         "frame_count": 0,
                     }
                 self._send_json({"ok": True, "sessionId": session_id})
@@ -334,11 +396,14 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
                         "-i", input_pattern,
                         "-c:v", "libx264",
                         "-preset", "fast",
-                        "-crf", str(sess["crf"]),
                         "-pix_fmt", "yuv420p",
                         "-movflags", "+faststart",
-                        str(out_file),
                     ]
+                    if sess.get("bitrate"):
+                        cmd += ["-b:v", str(sess["bitrate"])]
+                    else:
+                        cmd += ["-crf", str(sess["crf"])]
+                    cmd.append(str(out_file))
                 elif fmt == "webm":
                     cmd = [
                         ffmpeg_bin, "-y",

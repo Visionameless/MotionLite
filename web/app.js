@@ -13,10 +13,13 @@
   let isCanvasSnap = true;
   let isProxyMode = true;
   let previewScale = 0.5;
+  let gridMode = "thirds";
   let snapGuideX = null;
   let snapGuideY = null;
   let pxPerSec = 110;
   let mediaCache = {};
+  let mediaCacheOriginal = {};
+  let isDirty = false;
   let renderQueued = false;
 
   function scheduleRender() {
@@ -58,8 +61,10 @@
       width: opts.width || 1080,
       height: opts.height || 1920,
       fps: opts.fps || 24,
+      bitrate: opts.bitrate || "",
       duration: opts.duration || 5,
       bgColor: opts.bgColor || "#000000",
+      bgTransparent: !!opts.bgTransparent,
       markers: [],
       media: {},
       layers: [],
@@ -67,6 +72,7 @@
   }
 
   function pushUndo() {
+    isDirty = true;
     undoStack.push(JSON.stringify(project));
     if (undoStack.length > 40) undoStack.shift();
     redoStack.length = 0;
@@ -130,6 +136,16 @@
     pCtx.rect(0, 0, project.width, project.height);
     pCtx.clip();
 
+    if (project.bgTransparent) {
+      const sq = 40;
+      for (let y = 0; y < project.height; y += sq) {
+        for (let x = 0; x < project.width; x += sq) {
+          pCtx.fillStyle = ((x / sq + y / sq) % 2 === 0) ? "#18181f" : "#101015";
+          pCtx.fillRect(x, y, sq, sq);
+        }
+      }
+    }
+
     renderScene(pCtx, project, currentTime, mediaCache);
     pCtx.restore();
 
@@ -152,18 +168,57 @@
 
     if (showGuides) {
       oCtx.save();
-      oCtx.strokeStyle = "rgba(255,255,255,0.12)";
-      oCtx.setLineDash([4, 4]);
-      const mx = compW * 0.08;
-      const my = compH * 0.08;
-      oCtx.strokeRect(compLeft + mx, compTop + my, compW - mx * 2, compH - my * 2);
-
-      oCtx.beginPath();
-      oCtx.moveTo(viewOffsetX, compTop);
-      oCtx.lineTo(viewOffsetX, compTop + compH);
-      oCtx.moveTo(compLeft, viewOffsetY);
-      oCtx.lineTo(compLeft + compW, viewOffsetY);
-      oCtx.stroke();
+      oCtx.strokeStyle = "rgba(255,255,255,0.18)";
+      oCtx.lineWidth = 1;
+      if (gridMode === "thirds") {
+        oCtx.beginPath();
+        for (let i = 1; i <= 2; i++) {
+          oCtx.moveTo(compLeft + (compW * i) / 3, compTop);
+          oCtx.lineTo(compLeft + (compW * i) / 3, compTop + compH);
+          oCtx.moveTo(compLeft, compTop + (compH * i) / 3);
+          oCtx.lineTo(compLeft + compW, compTop + (compH * i) / 3);
+        }
+        oCtx.stroke();
+      } else if (gridMode === "golden") {
+        const g1 = 0.382;
+        const g2 = 0.618;
+        oCtx.strokeStyle = "rgba(251, 191, 36, 0.25)";
+        oCtx.beginPath();
+        [g1, g2].forEach((r) => {
+          oCtx.moveTo(compLeft + compW * r, compTop);
+          oCtx.lineTo(compLeft + compW * r, compTop + compH);
+          oCtx.moveTo(compLeft, compTop + compH * r);
+          oCtx.lineTo(compLeft + compW, compTop + compH * r);
+        });
+        oCtx.stroke();
+      } else if (gridMode === "diagonal") {
+        oCtx.beginPath();
+        oCtx.moveTo(compLeft, compTop);
+        oCtx.lineTo(compLeft + compW, compTop + compH);
+        oCtx.moveTo(compLeft + compW, compTop);
+        oCtx.lineTo(compLeft, compTop + compH);
+        oCtx.stroke();
+      } else if (gridMode === "square") {
+        oCtx.beginPath();
+        for (let i = 1; i < 6; i++) {
+          oCtx.moveTo(compLeft + (compW * i) / 6, compTop);
+          oCtx.lineTo(compLeft + (compW * i) / 6, compTop + compH);
+          oCtx.moveTo(compLeft, compTop + (compH * i) / 6);
+          oCtx.lineTo(compLeft + compW, compTop + (compH * i) / 6);
+        }
+        oCtx.stroke();
+      } else {
+        oCtx.setLineDash([4, 4]);
+        const mx = compW * 0.08;
+        const my = compH * 0.08;
+        oCtx.strokeRect(compLeft + mx, compTop + my, compW - mx * 2, compH - my * 2);
+        oCtx.beginPath();
+        oCtx.moveTo(viewOffsetX, compTop);
+        oCtx.lineTo(viewOffsetX, compTop + compH);
+        oCtx.moveTo(compLeft, viewOffsetY);
+        oCtx.lineTo(compLeft + compW, viewOffsetY);
+        oCtx.stroke();
+      }
       oCtx.restore();
     }
 
@@ -532,9 +587,12 @@
             if (isMagnet) ns = snapTime(ns, layer.id);
             layer.start = Math.min(origEnd - 0.1, ns);
           } else {
-            let ne = Math.min(project.duration, Math.max(origStart + 0.1, origEnd + dt));
+            let ne = Math.max(origStart + 0.1, origEnd + dt);
             if (isMagnet) ne = snapTime(ne, layer.id);
             layer.end = Math.max(origStart + 0.1, ne);
+            if (layer.end > project.duration) {
+              project.duration = Number(layer.end.toFixed(2));
+            }
           }
           refreshTimeline();
           scheduleRender();
@@ -705,6 +763,17 @@
     document.getElementById("propContrast").value = layer.contrast ?? 100;
     document.getElementById("propSaturate").value = layer.saturate ?? 100;
     document.getElementById("propHue").value = layer.hue ?? 0;
+    document.getElementById("propTemp").value = layer.temp || 0;
+    document.getElementById("propTint").value = layer.tint || 0;
+    document.getElementById("propWheelShadow").value = layer.wheelShadow || "#808080";
+    document.getElementById("propWheelMid").value = layer.wheelMid || "#808080";
+    document.getElementById("propWheelHigh").value = layer.wheelHigh || "#808080";
+    document.getElementById("propChromaEnabled").checked = !!layer.chromaEnabled;
+    document.getElementById("propChromaColor").value = layer.chromaColor || "#00ff00";
+    document.getElementById("propChromaSim").value = layer.chromaSim ?? 35;
+    document.getElementById("propChromaSmooth").value = layer.chromaSmooth ?? 12;
+    document.getElementById("propOverlayFx").value = layer.overlayFx || "none";
+    document.getElementById("propOverlayInt").value = layer.overlayInt ?? 75;
     document.getElementById("propShadowBlur").value = layer.shadowBlur || 0;
     document.getElementById("propShadowColor").value = layer.shadowColor || "#e11d48";
     document.getElementById("propRgbSplit").value = layer.rgbSplit || 0;
@@ -904,200 +973,116 @@
 
   function restoreMediaFromProject() {
     mediaCache = {};
+    mediaCacheOriginal = {};
     Object.entries(project.media || {}).forEach(([id, item]) => {
       if (item.type === "image") {
         const img = new Image();
-        img.onload = () => renderFrame();
+        img.onload = () => scheduleRender();
         img.src = item.dataUrl;
         mediaCache[id] = img;
+        mediaCacheOriginal[id] = img;
       } else if (item.type === "video") {
-        const vid = document.createElement("video");
-        vid.muted = true;
-        vid.playsInline = true;
-        vid.src = item.dataUrl;
-        vid.onloadeddata = () => scheduleRender();
-        vid.onseeked = () => scheduleRender();
-        mediaCache[id] = vid;
+        const prevVid = document.createElement("video");
+        prevVid.muted = true;
+        prevVid.playsInline = true;
+        prevVid.src = item.proxyDataUrl || item.dataUrl;
+        prevVid.onloadeddata = () => scheduleRender();
+        prevVid.onseeked = () => scheduleRender();
+        mediaCache[id] = prevVid;
+
+        const origVid = document.createElement("video");
+        origVid.muted = true;
+        origVid.playsInline = true;
+        origVid.src = item.dataUrl;
+        mediaCacheOriginal[id] = origVid;
       }
     });
   }
 
-  function insertMotionAsset(assetType) {
+  async function refreshElements() {
+    const list = document.getElementById("elementList");
+    if (!list) return;
+    try {
+      const res = await fetch("/api/elements");
+      const data = await res.json();
+      list.innerHTML = "";
+      if (!data.elements.length) {
+        list.innerHTML = `<p class="hint" style="padding:4px;">Belum ada Element tersimpan.</p>`;
+        return;
+      }
+      data.elements.forEach((el) => {
+        const row = document.createElement("div");
+        row.className = "elem-row";
+        row.innerHTML = `<span title="${el.name}">🧩 ${el.name}</span>`;
+        const btnAdd = document.createElement("button");
+        btnAdd.className = "mini-btn";
+        btnAdd.textContent = "+";
+        btnAdd.title = "Masukkan Element ke Project";
+        btnAdd.onclick = () => insertElement(el.element);
+        const btnDel = document.createElement("button");
+        btnDel.className = "mini-btn danger";
+        btnDel.textContent = "✕";
+        btnDel.title = "Hapus Element";
+        btnDel.onclick = async () => {
+          await fetch("/api/element/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filename: el.filename }),
+          });
+          refreshElements();
+        };
+        row.append(btnAdd, btnDel);
+        list.appendChild(row);
+      });
+    } catch {}
+  }
+
+  function insertElement(elemData) {
+    if (!elemData || !Array.isArray(elemData.layers)) return;
     pushUndo();
-    const dur = project.duration;
-    if (assetType === "lowerThird") {
-      const rigId = uid();
-      project.layers.unshift(
-        {
-          id: uid(),
-          name: "LT Title",
-          type: "text",
-          visible: true,
-          parentId: rigId,
-          start: 0,
-          end: dur,
-          x: 0,
-          y: 0,
-          scaleX: 1,
-          scaleY: 1,
-          rotation: 0,
-          opacity: 100,
-          text: "CREATOR NAME",
-          fontFamily: "'Arial Black', Impact, sans-serif",
-          fontSize: 48,
-          fontWeight: "800",
-          textColor: "#ffffff",
-          letterSpacing: 3,
-          textAlign: "center",
-          textAnim: "fadeUp",
-          textAnimDur: 0.7,
-          keyframes: {},
-        },
-        {
-          id: uid(),
-          name: "LT Bar",
-          type: "shape",
-          shapeType: "rect",
-          visible: true,
-          parentId: rigId,
-          start: 0,
-          end: dur,
-          width: 620,
-          height: 110,
-          cornerRadius: 16,
-          fill: "#141418",
-          stroke: "#e11d48",
-          strokeWidth: 4,
-          x: 0,
-          y: 0,
-          scaleX: 1,
-          scaleY: 1,
-          rotation: 0,
-          opacity: 95,
-          shadowBlur: 24,
-          shadowColor: "#e11d48",
-          transInType: "slideRight",
-          transInDur: 0.6,
-          transOutType: "slideLeft",
-          transOutDur: 0.5,
-          keyframes: {},
-        },
-        {
-          id: rigId,
-          name: "Lower Third Rig",
-          type: "null",
-          visible: true,
-          parentId: "",
-          start: 0,
-          end: dur,
-          x: 0,
-          y: Math.round(project.height * 0.28),
-          scaleX: 1,
-          scaleY: 1,
-          rotation: 0,
-          opacity: 100,
-          keyframes: {},
-        }
-      );
-    } else if (assetType === "neonRing") {
-      addLayer("shape", {
-        name: "Neon Pulse Ring",
-        shapeType: "circle",
-        width: 420,
-        height: 420,
-        fill: "",
-        stroke: "#e11d48",
-        strokeWidth: 10,
-        shadowBlur: 45,
-        shadowColor: "#e11d48",
-        keyframes: {
-          scaleX: [
-            { time: 0, value: 0.6, bezier: [0.34, 1.56, 0.64, 1] },
-            { time: 1.0, value: 1.15, bezier: [0.42, 0, 0.58, 1] },
-          ],
-          scaleY: [
-            { time: 0, value: 0.6, bezier: [0.34, 1.56, 0.64, 1] },
-            { time: 1.0, value: 1.15, bezier: [0.42, 0, 0.58, 1] },
-          ],
-        },
-      });
-      return;
-    } else if (assetType === "letterbox") {
-      const barH = Math.round(project.height * 0.11);
-      addLayer("shape", {
-        name: "Cinema Bar Top",
-        shapeType: "rect",
-        width: project.width + 20,
-        height: barH,
-        cornerRadius: 0,
-        fill: "#000000",
-        strokeWidth: 0,
-        y: -project.height / 2 + barH / 2,
-      });
-      addLayer("shape", {
-        name: "Cinema Bar Bottom",
-        shapeType: "rect",
-        width: project.width + 20,
-        height: barH,
-        cornerRadius: 0,
-        fill: "#000000",
-        strokeWidth: 0,
-        y: project.height / 2 - barH / 2,
-      });
-      return;
-    } else if (assetType === "hudTarget") {
-      addLayer("shape", {
-        name: "HUD Target",
-        shapeType: "polygon",
-        width: 340,
-        height: 340,
-        fill: "",
-        stroke: "#38bdf8",
-        strokeWidth: 5,
-        shadowBlur: 20,
-        shadowColor: "#38bdf8",
-        keyframes: {
-          rotation: [
-            { time: 0, value: 0, bezier: [0, 0, 1, 1] },
-            { time: dur, value: 180, bezier: [0, 0, 1, 1] },
-          ],
-        },
-      });
-      return;
-    } else if (assetType === "badgePill") {
-      addLayer("shape", {
-        name: "Badge Pill",
-        shapeType: "rect",
-        width: 360,
-        height: 90,
-        cornerRadius: 45,
-        fill: "#e11d48",
-        stroke: "#ffffff",
-        strokeWidth: 3,
-        transInType: "zoomIn",
-        transInDur: 0.4,
-      });
-      return;
-    } else if (assetType === "speedBurst") {
-      addLayer("shape", {
-        name: "Burst Star",
-        shapeType: "star",
-        width: 480,
-        height: 480,
-        fill: "#fbbf24",
-        strokeWidth: 0,
-        blendMode: "screen",
-        keyframes: {
-          rotation: [
-            { time: 0, value: 0, bezier: [0.16, 1, 0.3, 1] },
-            { time: dur, value: 90, bezier: [0.42, 0, 0.58, 1] },
-          ],
-        },
-      });
+    const idMap = {};
+    const cloned = JSON.parse(JSON.stringify(elemData.layers));
+    cloned.forEach((l) => {
+      const oldId = l.id;
+      l.id = uid();
+      idMap[oldId] = l.id;
+    });
+    cloned.forEach((l) => {
+      if (l.parentId && idMap[l.parentId]) l.parentId = idMap[l.parentId];
+      else l.parentId = "";
+      const dur = l.end - l.start;
+      l.start = currentTime;
+      l.end = currentTime + dur;
+      if (l.end > project.duration) project.duration = Number(l.end.toFixed(2));
+    });
+    Object.entries(elemData.media || {}).forEach(([mid, mObj]) => {
+      project.media[mid] = mObj;
+    });
+    project.layers.unshift(...cloned);
+    restoreMediaFromProject();
+    selectedLayerId = cloned[0]?.id || null;
+    refreshAll();
+  }
+
+  async function saveAsElement() {
+    if (!project.layers.length) {
+      alert("Tambahkan minimal 1 layer sebelum menyimpan Element.");
       return;
     }
-    selectedLayerId = project.layers[0]?.id || null;
-    refreshAll();
+    const defaultName = getSelectedLayer()?.name || project.name || "Element";
+    const name = prompt("Nama Element (bisa dipakai ulang di project lain):", defaultName);
+    if (!name) return;
+    const layersToSave = getSelectedLayer() ? [getSelectedLayer()] : project.layers;
+    const usedMedia = {};
+    layersToSave.forEach((l) => {
+      if (l.mediaId && project.media[l.mediaId]) usedMedia[l.mediaId] = project.media[l.mediaId];
+    });
+    await fetch("/api/element/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim(), element: { layers: layersToSave, media: usedMedia } }),
+    });
+    refreshElements();
   }
 
   let lastTick = 0;
@@ -1364,28 +1349,32 @@
       if (!file) return;
       e.target.value = "";
       const pill = document.getElementById("ffmpegStatus");
-      let dataUrl = null;
+      const origDataUrl = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(file);
+      });
 
+      let proxyDataUrl = null;
       if (isProxyMode) {
         pill.textContent = "Membuat Proxy...";
         try {
           const res = await fetch("/api/proxy", { method: "POST", body: file });
           const d = await res.json();
-          if (d.ok && d.dataUrl) dataUrl = d.dataUrl;
+          if (d.ok && d.dataUrl) proxyDataUrl = d.dataUrl;
         } catch {}
         pill.textContent = "FFmpeg Ready";
       }
 
-      if (!dataUrl) {
-        dataUrl = await new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.readAsDataURL(file);
-        });
-      }
-
       const mediaId = uid();
-      project.media[mediaId] = { type: "video", dataUrl, name: file.name };
+      project.media[mediaId] = { type: "video", dataUrl: origDataUrl, proxyDataUrl, name: file.name };
+
+      const origVid = document.createElement("video");
+      origVid.muted = true;
+      origVid.playsInline = true;
+      origVid.src = origDataUrl;
+      mediaCacheOriginal[mediaId] = origVid;
+
       const vid = document.createElement("video");
       vid.muted = true;
       vid.playsInline = true;
@@ -1400,7 +1389,7 @@
         });
       };
       vid.onseeked = () => scheduleRender();
-      vid.src = dataUrl;
+      vid.src = proxyDataUrl || origDataUrl;
     };
 
     document.getElementById("btnAddFont").onclick = () => {
@@ -1520,6 +1509,16 @@
       ["propContrast", "contrast", parseFloat],
       ["propSaturate", "saturate", parseFloat],
       ["propHue", "hue", parseFloat],
+      ["propTemp", "temp", parseFloat],
+      ["propTint", "tint", parseFloat],
+      ["propWheelShadow", "wheelShadow", String],
+      ["propWheelMid", "wheelMid", String],
+      ["propWheelHigh", "wheelHigh", String],
+      ["propChromaColor", "chromaColor", String],
+      ["propChromaSim", "chromaSim", parseFloat],
+      ["propChromaSmooth", "chromaSmooth", parseFloat],
+      ["propOverlayFx", "overlayFx", String],
+      ["propOverlayInt", "overlayInt", parseFloat],
       ["propShadowBlur", "shadowBlur", parseFloat],
       ["propShadowColor", "shadowColor", String],
       ["propRgbSplit", "rgbSplit", parseFloat],
@@ -1688,9 +1687,66 @@
       fitViewport();
     };
 
-    document.querySelectorAll(".asset-btn").forEach((btn) => {
-      btn.onclick = () => insertMotionAsset(btn.dataset.asset);
-    });
+    document.getElementById("propChromaEnabled").onchange = (e) => {
+      const l = getSelectedLayer();
+      if (l) {
+        pushUndo();
+        l.chromaEnabled = e.target.checked;
+        scheduleRender();
+      }
+    };
+
+    document.getElementById("btnSaveElement").onclick = saveAsElement;
+    document.getElementById("btnNewElementProj").onclick = () => {
+      project = createDefaultProject({
+        name: "Element_Transparent",
+        width: 1080,
+        height: 1080,
+        fps: 24,
+        duration: 3,
+        bgTransparent: true,
+      });
+      selectedLayerId = null;
+      currentTime = 0;
+      refreshAll();
+      fitViewport();
+    };
+
+    document.getElementById("gridMode").onchange = (e) => {
+      gridMode = e.target.value;
+      renderOverlay();
+    };
+
+    document.getElementById("btnProjectSettings").onclick = () => {
+      document.getElementById("setProjWidth").value = project.width;
+      document.getElementById("setProjHeight").value = project.height;
+      document.getElementById("setProjFps").value = project.fps;
+      document.getElementById("setProjBitrate").value = project.bitrate || "";
+      document.getElementById("setProjDur").value = project.duration;
+      document.getElementById("setProjBg").value = project.bgColor || "#000000";
+      document.getElementById("setProjTransparent").checked = !!project.bgTransparent;
+      document.getElementById("projectSettingsModal").classList.remove("hidden");
+    };
+    document.getElementById("btnCloseProjSettings").onclick = () => {
+      document.getElementById("projectSettingsModal").classList.add("hidden");
+    };
+    document.getElementById("btnAutoFitDur").onclick = () => {
+      const maxEnd = project.layers.reduce((m, l) => Math.max(m, l.end || 0), 1);
+      document.getElementById("setProjDur").value = Number(maxEnd.toFixed(2));
+    };
+    document.getElementById("btnApplyProjSettings").onclick = () => {
+      pushUndo();
+      project.width = Math.max(128, parseInt(document.getElementById("setProjWidth").value, 10) || 1080);
+      project.height = Math.max(128, parseInt(document.getElementById("setProjHeight").value, 10) || 1920);
+      project.fps = parseInt(document.getElementById("setProjFps").value, 10) || 24;
+      project.bitrate = document.getElementById("setProjBitrate").value;
+      project.duration = Math.max(1, parseFloat(document.getElementById("setProjDur").value) || 5);
+      project.bgColor = document.getElementById("setProjBg").value;
+      project.bgTransparent = document.getElementById("setProjTransparent").checked;
+      document.getElementById("projectSettingsModal").classList.add("hidden");
+      refreshAll();
+      fitViewport();
+    };
 
     document.getElementById("btnMagnet").onclick = (e) => {
       isMagnet = !isMagnet;
@@ -1815,9 +1871,27 @@
   async function openProjectHub() {
     const hub = document.getElementById("projectHubModal");
     const grid = document.getElementById("hubProjectGrid");
+    const autoBanner = document.getElementById("autosaveBanner");
     hub.classList.remove("hidden");
     grid.innerHTML = `<p class="hint">Memuat project...</p>`;
     try {
+      const autoRes = await fetch("/api/project/autosave-check");
+      const autoData = await autoRes.json();
+      if (autoData.exists && autoData.project && autoData.project.layers && autoData.project.layers.length > 0) {
+        autoBanner.classList.remove("hidden");
+        document.getElementById("btnRestoreAutosave").onclick = () => {
+          project = autoData.project;
+          selectedLayerId = project.layers[0]?.id || null;
+          currentTime = 0;
+          restoreMediaFromProject();
+          refreshAll();
+          fitViewport();
+          hub.classList.add("hidden");
+        };
+      } else {
+        autoBanner.classList.add("hidden");
+      }
+
       const res = await fetch("/api/projects");
       const data = await res.json();
       grid.innerHTML = "";
@@ -1905,6 +1979,7 @@
         width: project.width,
         height: project.height,
         fps: project.fps,
+        bitrate: project.bitrate || "",
         format,
         crf,
       }),
@@ -1923,11 +1998,13 @@
     offCanvas.height = project.height;
     const offCtx = offCanvas.getContext("2d");
 
+    const exportMedia = Object.keys(mediaCacheOriginal).length ? mediaCacheOriginal : mediaCache;
+
     for (let i = 0; i < totalFrames; i++) {
       const t = i / project.fps;
       for (const l of project.layers) {
-        if (l.type === "video" && mediaCache[l.mediaId]) {
-          const vid = mediaCache[l.mediaId];
+        if (l.type === "video" && exportMedia[l.mediaId]) {
+          const vid = exportMedia[l.mediaId];
           vid.currentTime = Math.max(0, t - l.start);
           await new Promise((r) => {
             const done = () => {
@@ -1935,12 +2012,12 @@
               r();
             };
             vid.addEventListener("seeked", done);
-            setTimeout(done, 120);
+            setTimeout(done, 150);
           });
         }
       }
 
-      renderScene(offCtx, project, t, mediaCache);
+      renderScene(offCtx, project, t, exportMedia);
       const blob = await new Promise((r) => offCanvas.toBlob(r, "image/png"));
       await fetch(`/api/export/frame?sessionId=${sessionId}&index=${i}`, {
         method: "POST",
@@ -1978,13 +2055,30 @@
     renderFrame();
   }
 
+  function sendAutosave() {
+    if (!isDirty) return;
+    isDirty = false;
+    fetch("/api/project/autosave", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project }),
+    }).catch(() => {});
+  }
+
   async function init() {
     initTheme();
     initSplitters();
     bindUI();
     refreshAll();
     fitViewport();
+    refreshElements();
     openProjectHub();
+    setInterval(sendAutosave, 15000);
+    window.addEventListener("beforeunload", () => {
+      if (isDirty) {
+        navigator.sendBeacon("/api/project/autosave", JSON.stringify({ project }));
+      }
+    });
     try {
       const r = await fetch("/api/health");
       const h = await r.json();

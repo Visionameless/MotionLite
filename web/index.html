@@ -18,6 +18,7 @@
         </div>
         <input id="projectNameInput" class="project-name-input" type="text" value="Untitled Motion" title="Nama Project" />
         <button id="btnProjectHub" class="btn btn-ghost" title="Beranda Project (CapCut Hub)">🏠 Projects</button>
+        <button id="btnProjectSettings" class="btn btn-ghost" title="Pengaturan Project (Resolusi, FPS, Bitrate, Durasi)">⚙ Project</button>
         <button id="btnNewProject" class="btn btn-ghost" title="Project Baru (Preset & FPS)">New</button>
         <button id="btnSaveProject" class="btn btn-ghost" title="Simpan Project (Ctrl+S)">Save</button>
       </div>
@@ -27,7 +28,14 @@
         <button id="btnUndo" class="btn btn-icon" title="Undo (Ctrl+Z)">↶</button>
         <button id="btnRedo" class="btn btn-icon" title="Redo (Ctrl+Y)">↷</button>
         <div class="divider-v"></div>
-        <button id="btnToggleGuides" class="btn btn-ghost active" title="Safe Margin & Center Grid">Grid</button>
+        <button id="btnToggleGuides" class="btn btn-ghost active" title="Toggle Grid Kamera">Grid</button>
+        <select id="gridMode" class="select-mini" title="Jenis Grid Kamera">
+          <option value="thirds">Rule of Thirds</option>
+          <option value="golden">Golden Ratio</option>
+          <option value="center">Center + Safe</option>
+          <option value="diagonal">Diagonal</option>
+          <option value="square">Square 6×6</option>
+        </select>
         <button id="btnCanvasSnap" class="btn btn-ghost active" title="Toggle Magnet Posisi di Kanvas">🧲 Snap</button>
         <button id="btnZoomFit" class="btn btn-ghost" title="Fit Viewport">Fit</button>
         <select id="previewQuality" class="select-mini" title="Kualitas Preview (Performa)">
@@ -74,16 +82,13 @@
         </div>
 
         <div class="panel-header">
-          <span>✨ Motion Assets</span>
+          <span>🧩 Elements</span>
         </div>
-        <div class="asset-grid">
-          <button class="asset-btn" data-asset="lowerThird">Lower Third</button>
-          <button class="asset-btn" data-asset="neonRing">Neon Ring</button>
-          <button class="asset-btn" data-asset="letterbox">Letterbox</button>
-          <button class="asset-btn" data-asset="hudTarget">HUD Target</button>
-          <button class="asset-btn" data-asset="badgePill">Badge Pill</button>
-          <button class="asset-btn" data-asset="speedBurst">Burst Star</button>
+        <div class="element-actions">
+          <button id="btnSaveElement" class="asset-btn" title="Simpan layer terpilih / komposisi sebagai Element">+ Save Element</button>
+          <button id="btnNewElementProj" class="asset-btn" title="Buat Project Element Kanvas Transparan (PNG)">+ Kanvas PNG</button>
         </div>
+        <div id="elementList" class="element-list"></div>
 
         <div class="panel-header">
           <span>Layers</span>
@@ -342,7 +347,7 @@
               <label>Intensity % <input id="propFilterIntensity" type="number" min="0" max="100" class="num-input" /></label>
             </div>
 
-            <div class="section-title">Color & Blur</div>
+            <div class="section-title">Color Correction & HSL</div>
             <div class="kf-row" data-prop="blur">
               <span class="prop-label">Blur (px)</span>
               <input id="propBlur" type="number" min="0" max="100" step="0.5" class="num-input" />
@@ -353,9 +358,43 @@
               <label>Contrast % <input id="propContrast" type="number" min="0" max="300" class="num-input" /></label>
             </div>
             <div class="row-2">
-              <label>Saturate % <input id="propSaturate" type="number" min="0" max="300" class="num-input" /></label>
-              <label>Hue° <input id="propHue" type="number" min="-180" max="180" class="num-input" /></label>
+              <label>HSL Sat % <input id="propSaturate" type="number" min="0" max="300" class="num-input" /></label>
+              <label>HSL Hue° <input id="propHue" type="number" min="-180" max="180" class="num-input" /></label>
             </div>
+            <div class="row-2">
+              <label>Temp <input id="propTemp" type="number" min="-100" max="100" class="num-input" /></label>
+              <label>Tint <input id="propTint" type="number" min="-100" max="100" class="num-input" /></label>
+            </div>
+
+            <div class="section-title">Color Wheels (Lift / Gamma / Gain)</div>
+            <div class="wheel-grid">
+              <label>Shadows <input id="propWheelShadow" type="color" value="#808080" class="color-input" /></label>
+              <label>Midtones <input id="propWheelMid" type="color" value="#808080" class="color-input" /></label>
+              <label>Highlights <input id="propWheelHigh" type="color" value="#808080" class="color-input" /></label>
+            </div>
+
+            <div class="section-title">Chroma Key (Green Screen)</div>
+            <label class="check-row"><input id="propChromaEnabled" type="checkbox" /> Aktifkan Chroma Key</label>
+            <div class="wheel-grid">
+              <label>Key Color <input id="propChromaColor" type="color" value="#00ff00" class="color-input" /></label>
+              <label>Similar <input id="propChromaSim" type="number" min="1" max="100" value="35" class="num-input" /></label>
+              <label>Smooth <input id="propChromaSmooth" type="number" min="0" max="60" value="12" class="num-input" /></label>
+            </div>
+
+            <div class="section-title">Overlay FX (Film Burn / Leak / VHS)</div>
+            <div class="row-2">
+              <label>Overlay
+                <select id="propOverlayFx" class="input-full">
+                  <option value="none">None</option>
+                  <option value="filmBurn">Film Burn (Organic)</option>
+                  <option value="lightLeak">Light Leak Prism</option>
+                  <option value="vhs">VHS Retro</option>
+                  <option value="flashPulse">Flash Strobe</option>
+                </select>
+              </label>
+              <label>Intensity % <input id="propOverlayInt" type="number" min="0" max="100" value="75" class="num-input" /></label>
+            </div>
+
             <div class="row-2">
               <label>Glow/Shadow <input id="propShadowBlur" type="number" min="0" max="100" class="num-input" /></label>
               <label>Shadow Color <input id="propShadowColor" type="color" class="color-input" /></label>
@@ -593,7 +632,63 @@
           <button id="btnHubNew" class="btn btn-primary">+ Create Project</button>
         </div>
       </div>
+      <div id="autosaveBanner" class="autosave-banner hidden">
+        <span>⚠ Ditemukan sesi Auto-Save terakhir (keluar mendadak / restart).</span>
+        <button id="btnRestoreAutosave" class="btn btn-primary">Pulihkan Project</button>
+      </div>
       <div id="hubProjectGrid" class="hub-grid"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: PROJECT SETTINGS -->
+  <div id="projectSettingsModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Pengaturan Project</h3>
+      <div class="modal-form">
+        <div class="row-2">
+          <label>Width (px) <input id="setProjWidth" type="number" min="128" max="4096" class="num-input" /></label>
+          <label>Height (px) <input id="setProjHeight" type="number" min="128" max="4096" class="num-input" /></label>
+        </div>
+        <div class="row-2">
+          <label>FPS
+            <select id="setProjFps" class="input-full">
+              <option value="12">12 fps</option>
+              <option value="15">15 fps</option>
+              <option value="18">18 fps</option>
+              <option value="20">20 fps</option>
+              <option value="24">24 fps</option>
+              <option value="30">30 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+          </label>
+          <label>Export Bitrate
+            <select id="setProjBitrate" class="input-full">
+              <option value="">Auto (CRF Kualitas Maks)</option>
+              <option value="8M">8 Mbps (Ringan)</option>
+              <option value="15M">15 Mbps (HD)</option>
+              <option value="25M">25 Mbps (Tinggi)</option>
+              <option value="45M">45 Mbps (Ultra / Reels)</option>
+              <option value="70M">70 Mbps (Master)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row-2">
+          <label>Durasi (detik) <input id="setProjDur" type="number" min="1" max="600" step="0.5" class="num-input" /></label>
+          <label style="justify-content:flex-end;">
+            <button id="btnAutoFitDur" class="btn btn-ghost" type="button">Fit ke Panjang Layer</button>
+          </label>
+        </div>
+        <div class="row-2">
+          <label>Background <input id="setProjBg" type="color" class="color-input" /></label>
+          <label class="check-row" style="padding-top:18px;">
+            <input id="setProjTransparent" type="checkbox" /> Transparan (PNG/Alpha)
+          </label>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCloseProjSettings" class="btn btn-ghost">Batal</button>
+        <button id="btnApplyProjSettings" class="btn btn-primary">Terapkan</button>
+      </div>
     </div>
   </div>
 

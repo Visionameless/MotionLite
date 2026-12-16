@@ -415,14 +415,90 @@ window.MotionEngine = (() => {
     return { fxCanvas, fxCtx };
   }
 
+  function hexToRgb(hex) {
+    const c = (hex || "#00ff00").replace("#", "");
+    return {
+      r: parseInt(c.slice(0, 2), 16) || 0,
+      g: parseInt(c.slice(2, 4), 16) || 255,
+      b: parseInt(c.slice(4, 6), 16) || 0,
+    };
+  }
+
+  function applyChromaKey(bCtx, W, H, keyHex, sim, smooth) {
+    const img = bCtx.getImageData(0, 0, W, H);
+    const d = img.data;
+    const key = hexToRgb(keyHex);
+    const simDist = (sim / 100) * 255 * 1.3;
+    const smDist = Math.max(1, (smooth / 100) * 255 * 0.8);
+
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+      const dr = d[i] - key.r;
+      const dg = d[i + 1] - key.g;
+      const db = d[i + 2] - key.b;
+      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+      if (dist < simDist) {
+        d[i + 3] = 0;
+      } else if (dist < simDist + smDist) {
+        const f = (dist - simDist) / smDist;
+        d[i + 3] = Math.round(d[i + 3] * f);
+      }
+    }
+    bCtx.putImageData(img, 0, 0);
+  }
+
+  function drawOverlayFx(ctx, W, H, type, intensity, globalTime) {
+    const amt = clamp((intensity ?? 75) / 100, 0, 1);
+    if (amt <= 0 || !type || type === "none") return;
+
+    ctx.save();
+    ctx.translate(-W / 2, -H / 2);
+    if (type === "filmBurn") {
+      ctx.globalCompositeOperation = "screen";
+      const cx = W * (0.2 + 0.6 * (0.5 + 0.5 * Math.sin(globalTime * 2.1)));
+      const cy = H * (0.2 + 0.6 * (0.5 + 0.5 * Math.cos(globalTime * 1.7)));
+      const r = Math.max(W, H) * 0.85;
+      const g = ctx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r);
+      g.addColorStop(0, `rgba(255, 220, 130, ${0.85 * amt})`);
+      g.addColorStop(0.35, `rgba(255, 95, 20, ${0.65 * amt})`);
+      g.addColorStop(0.75, `rgba(190, 15, 25, ${0.35 * amt})`);
+      g.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    } else if (type === "lightLeak") {
+      ctx.globalCompositeOperation = "screen";
+      const shift = Math.sin(globalTime * 1.4) * W * 0.25;
+      const g = ctx.createLinearGradient(shift, 0, W + shift, H);
+      g.addColorStop(0, `rgba(56, 189, 248, ${0.55 * amt})`);
+      g.addColorStop(0.5, `rgba(244, 63, 94, ${0.45 * amt})`);
+      g.addColorStop(1, `rgba(251, 191, 36, ${0.55 * amt})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    } else if (type === "vhs") {
+      const barY = ((globalTime * 180) % (H + 80)) - 40;
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.14 * amt})`;
+      ctx.fillRect(0, barY, W, 24);
+      ctx.fillStyle = `rgba(0, 255, 255, ${0.08 * amt})`;
+      ctx.fillRect(0, barY + 6, W, 6);
+    } else if (type === "flashPulse") {
+      const pulse = Math.pow(Math.max(0, Math.sin(globalTime * Math.PI * 3)), 6);
+      ctx.globalCompositeOperation = "screen";
+      ctx.fillStyle = `rgba(255, 255, 255, ${pulse * amt * 0.85})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.restore();
+  }
+
   function renderScene(ctx, project, globalTime, mediaCache) {
     const W = project.width;
     const H = project.height;
 
     ctx.save();
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = project.bgColor || "#000000";
-    ctx.fillRect(0, 0, W, H);
+    if (!project.bgTransparent) {
+      ctx.fillStyle = project.bgColor || "#000000";
+      ctx.fillRect(0, 0, W, H);
+    }
 
     ctx.translate(W / 2, H / 2);
 
@@ -461,7 +537,9 @@ window.MotionEngine = (() => {
       const waveAmp = layer.waveAmp || 0;
       const dirBlur = layer.dirBlur || 0;
       const scanlines = layer.scanlines || 0;
-      const needsOffscreen = rgbSplit > 0 || glitchAmt > 0 || pixelate > 1 || waveAmp > 0 || dirBlur > 0 || scanlines > 0;
+      const chromaOn = !!layer.chromaEnabled;
+      const needsOffscreen =
+        rgbSplit > 0 || glitchAmt > 0 || pixelate > 1 || waveAmp > 0 || dirBlur > 0 || scanlines > 0 || chromaOn;
 
       const oscAmp = layer.oscillateAmp || 0;
       const oscFreq = layer.oscillateFreq || 2;
@@ -504,6 +582,33 @@ window.MotionEngine = (() => {
         }
 
         renderLayerContent(targetCtx, layer, mediaCache, globalTime - layer.start);
+
+        // Color Wheels & Temp/Tint grading
+        const temp = layer.temp || 0;
+        const tint = layer.tint || 0;
+        if (temp !== 0 || tint !== 0) {
+          targetCtx.save();
+          targetCtx.globalCompositeOperation = "overlay";
+          if (temp > 0) targetCtx.fillStyle = `rgba(255, 165, 60, ${clamp(temp / 200, 0, 0.45)})`;
+          else if (temp < 0) targetCtx.fillStyle = `rgba(60, 170, 255, ${clamp(-temp / 200, 0, 0.45)})`;
+          if (temp !== 0) targetCtx.fillRect(-W / 2, -H / 2, W, H);
+          if (tint > 0) targetCtx.fillStyle = `rgba(235, 70, 210, ${clamp(tint / 220, 0, 0.4)})`;
+          else if (tint < 0) targetCtx.fillStyle = `rgba(70, 235, 130, ${clamp(-tint / 220, 0, 0.4)})`;
+          if (tint !== 0) targetCtx.fillRect(-W / 2, -H / 2, W, H);
+          targetCtx.restore();
+        }
+        const wheels = [layer.wheelShadow, layer.wheelMid, layer.wheelHigh];
+        wheels.forEach((wh, wi) => {
+          if (wh && wh.toLowerCase() !== "#808080") {
+            targetCtx.save();
+            targetCtx.globalCompositeOperation = wi === 0 ? "multiply" : wi === 2 ? "screen" : "soft-light";
+            targetCtx.globalAlpha = 0.28;
+            targetCtx.fillStyle = wh;
+            targetCtx.fillRect(-W / 2, -H / 2, W, H);
+            targetCtx.restore();
+          }
+        });
+
         targetCtx.restore();
       };
 
@@ -515,6 +620,10 @@ window.MotionEngine = (() => {
         bCtx.translate(W / 2, H / 2);
         drawLayerInto(bCtx);
         bCtx.restore();
+
+        if (chromaOn) {
+          applyChromaKey(bCtx, W, H, layer.chromaColor || "#00ff00", layer.chromaSim ?? 35, layer.chromaSmooth ?? 12);
+        }
 
         ctx.save();
         ctx.translate(-W / 2, -H / 2);
@@ -575,6 +684,10 @@ window.MotionEngine = (() => {
           }
         }
         ctx.restore();
+      }
+
+      if (layer.overlayFx && layer.overlayFx !== "none") {
+        drawOverlayFx(ctx, W, H, layer.overlayFx, layer.overlayInt, globalTime);
       }
     }
 
