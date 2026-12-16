@@ -92,10 +92,23 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
         if path == "/api/projects":
             files = []
             for p in sorted(PROJECTS_DIR.glob("*.mlproj"), key=lambda x: x.stat().st_mtime, reverse=True):
+                meta = {"width": 1080, "height": 1920, "fps": 24, "duration": 5, "layers": 0}
+                try:
+                    data = json.loads(p.read_text(encoding="utf-8"))
+                    meta = {
+                        "width": data.get("width", 1080),
+                        "height": data.get("height", 1920),
+                        "fps": data.get("fps", 24),
+                        "duration": data.get("duration", 5),
+                        "layers": len(data.get("layers", [])),
+                    }
+                except Exception:
+                    pass
                 files.append({
                     "name": p.stem,
                     "filename": p.name,
                     "modified": int(p.stat().st_mtime),
+                    **meta,
                 })
             self._send_json({"projects": files})
             return
@@ -159,6 +172,44 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
                 target = PROJECTS_DIR / f"{safe}.mlproj"
                 target.write_text(json.dumps(payload.get("project", {}), indent=2), encoding="utf-8")
                 self._send_json({"ok": True, "path": str(target), "name": safe})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/project/delete":
+            try:
+                payload = self._read_json()
+                safe_name = Path(payload.get("filename", "")).name
+                target = PROJECTS_DIR / safe_name
+                if target.exists() and target.suffix == ".mlproj":
+                    target.unlink()
+                    self._send_json({"ok": True})
+                else:
+                    self._send_json({"ok": False, "error": "Project tidak ditemukan"}, 404)
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/project/rename":
+            try:
+                payload = self._read_json()
+                old_name = Path(payload.get("filename", "")).name
+                new_raw = (payload.get("newName") or "").strip()
+                safe_new = "".join(c for c in new_raw if c not in r'\/:*?"<>|').strip()
+                if not safe_new:
+                    self._send_json({"ok": False, "error": "Nama baru tidak valid"}, 400)
+                    return
+                src = PROJECTS_DIR / old_name
+                dst = PROJECTS_DIR / f"{safe_new}.mlproj"
+                if not src.exists():
+                    self._send_json({"ok": False, "error": "Project tidak ditemukan"}, 404)
+                    return
+                data = json.loads(src.read_text(encoding="utf-8"))
+                data["name"] = safe_new
+                dst.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                if src != dst:
+                    src.unlink()
+                self._send_json({"ok": True, "name": safe_new, "filename": dst.name})
             except Exception as e:
                 self._send_json({"ok": False, "error": str(e)}, 500)
             return

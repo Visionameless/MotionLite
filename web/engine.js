@@ -255,7 +255,9 @@ window.MotionEngine = (() => {
     ctx.closePath();
   }
 
-  function renderLayerContent(ctx, layer, mediaCache) {
+  const lastVideoFrame = {};
+
+  function renderLayerContent(ctx, layer, mediaCache, localTime = 0) {
     if (layer.type === "shape") {
       const w = layer.width || 240;
       const h = layer.height || 240;
@@ -286,23 +288,78 @@ window.MotionEngine = (() => {
       const size = layer.fontSize || 72;
       const weight = layer.fontWeight || "600";
       const family = layer.fontFamily || "Inter, Segoe UI, sans-serif";
+      const anim = layer.textAnim || "none";
+      const animDur = Math.max(0.1, layer.textAnimDur || 1.0);
+      const p = clamp(localTime / animDur, 0, 1);
+
       ctx.font = `${weight} ${size}px ${family}`;
       ctx.fillStyle = layer.textColor || "#ffffff";
       ctx.textAlign = layer.textAlign || "center";
       ctx.textBaseline = "middle";
-      if ("letterSpacing" in ctx) ctx.letterSpacing = `${layer.letterSpacing || 0}px`;
-      const lines = (layer.text || "").split("\n");
+
+      let spacing = layer.letterSpacing || 0;
+      if (anim === "tracking") {
+        const e = evalCubicBezier(p, 0.16, 1, 0.3, 1);
+        spacing = spacing + (1 - e) * 40;
+      }
+      if ("letterSpacing" in ctx) ctx.letterSpacing = `${spacing}px`;
+
+      let rawText = layer.text || "";
+      if (anim === "typewriter") {
+        const count = Math.floor(p * rawText.length + 0.001);
+        rawText = rawText.slice(0, count);
+      } else if (anim === "popIn") {
+        const e = evalCubicBezier(p, 0.34, 1.56, 0.64, 1);
+        ctx.scale(e, e);
+      } else if (anim === "fadeUp") {
+        const e = evalCubicBezier(p, 0.16, 1, 0.3, 1);
+        ctx.globalAlpha *= e;
+        ctx.translate(0, (1 - e) * 60);
+      } else if (anim === "wave") {
+        ctx.translate(0, Math.sin(localTime * 5) * 14);
+      } else if (anim === "glitch" && p < 1) {
+        ctx.translate(Math.sin(localTime * 90) * (1 - p) * 24, 0);
+      } else if (anim === "neonFlicker") {
+        const flick = Math.sin(localTime * 42) * Math.cos(localTime * 19);
+        if (flick < -0.55) ctx.globalAlpha *= 0.25;
+      }
+
+      const lines = rawText.split("\n");
       const lineHeight = size * 1.2;
       const startY = -((lines.length - 1) * lineHeight) / 2;
       lines.forEach((line, idx) => {
         ctx.fillText(line, 0, startY + idx * lineHeight);
       });
-    } else if (layer.type === "image" || layer.type === "video") {
+    } else if (layer.type === "image") {
       const media = mediaCache[layer.mediaId];
-      if (media && (media.complete || media.readyState >= 2)) {
-        const w = layer.width || media.videoWidth || media.naturalWidth || 400;
-        const h = layer.height || media.videoHeight || media.naturalHeight || 400;
+      if (media && media.complete) {
+        const w = layer.width || media.naturalWidth || 400;
+        const h = layer.height || media.naturalHeight || 400;
         ctx.drawImage(media, -w / 2, -h / 2, w, h);
+      }
+    } else if (layer.type === "video") {
+      const media = mediaCache[layer.mediaId];
+      if (media) {
+        const vw = media.videoWidth || layer.width || 400;
+        const vh = media.videoHeight || layer.height || 400;
+        const w = layer.width || vw;
+        const h = layer.height || vh;
+
+        if (media.readyState >= 2) {
+          let cacheC = lastVideoFrame[layer.mediaId];
+          if (!cacheC) {
+            cacheC = document.createElement("canvas");
+            lastVideoFrame[layer.mediaId] = cacheC;
+          }
+          if (cacheC.width !== vw || cacheC.height !== vh) {
+            cacheC.width = vw;
+            cacheC.height = vh;
+          }
+          cacheC.getContext("2d").drawImage(media, 0, 0, vw, vh);
+          ctx.drawImage(media, -w / 2, -h / 2, w, h);
+        } else if (lastVideoFrame[layer.mediaId]) {
+          ctx.drawImage(lastVideoFrame[layer.mediaId], -w / 2, -h / 2, w, h);
+        }
       }
     }
   }
@@ -400,7 +457,7 @@ window.MotionEngine = (() => {
           targetCtx.shadowColor = layer.shadowColor || "#e11d48";
         }
 
-        renderLayerContent(targetCtx, layer, mediaCache);
+        renderLayerContent(targetCtx, layer, mediaCache, globalTime - layer.start);
         targetCtx.restore();
       };
 

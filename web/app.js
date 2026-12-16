@@ -9,8 +9,19 @@
   let isPlaying = false;
   let isLooping = true;
   let showGuides = true;
+  let isMagnet = true;
   let pxPerSec = 110;
   let mediaCache = {};
+  let renderQueued = false;
+
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      renderFrame();
+    });
+  }
 
   let viewScale = 1;
   let viewOffsetX = 0;
@@ -44,6 +55,7 @@
       fps: opts.fps || 24,
       duration: opts.duration || 5,
       bgColor: opts.bgColor || "#000000",
+      markers: [],
       media: {},
       layers: [],
     };
@@ -407,8 +419,30 @@
       if (isMajor) rCtx.fillText(`${Math.round(t)}s`, x + 3, 13);
     }
 
+    // Draw Markers on Ruler
+    (project.markers || []).forEach((mk) => {
+      const mx = mk.time * pxPerSec - scrollX;
+      if (mx < -10 || mx > rulerCanvas.width + 10) return;
+      rCtx.fillStyle = mk.color || "#38bdf8";
+      rCtx.beginPath();
+      rCtx.moveTo(mx, 0);
+      rCtx.lineTo(mx + 8, 0);
+      rCtx.lineTo(mx + 8, 10);
+      rCtx.lineTo(mx, 14);
+      rCtx.closePath();
+      rCtx.fill();
+    });
+
     timelineLabelsEl.innerHTML = "";
     timelineTracksEl.innerHTML = "";
+
+    // Marker vertical lines
+    (project.markers || []).forEach((mk) => {
+      const line = document.createElement("div");
+      line.className = "tl-marker-line";
+      line.style.left = mk.time * pxPerSec + "px";
+      timelineTracksEl.appendChild(line);
+    });
 
     project.layers.forEach((layer) => {
       const lbl = document.createElement("div");
@@ -444,15 +478,26 @@
           const dt = (me.clientX - startX) / pxPerSec;
           if (mode === "move") {
             const dur = origEnd - origStart;
-            layer.start = Math.max(0, Math.min(project.duration - dur, origStart + dt));
-            layer.end = layer.start + dur;
+            let ns = Math.max(0, Math.min(project.duration - dur, origStart + dt));
+            if (isMagnet) {
+              const snapS = snapTime(ns, layer.id);
+              const snapE = snapTime(ns + dur, layer.id);
+              if (snapS !== ns) ns = snapS;
+              else if (snapE !== ns + dur) ns = snapE - dur;
+            }
+            layer.start = ns;
+            layer.end = ns + dur;
           } else if (mode === "left") {
-            layer.start = Math.max(0, Math.min(origEnd - 0.1, origStart + dt));
+            let ns = Math.max(0, Math.min(origEnd - 0.1, origStart + dt));
+            if (isMagnet) ns = snapTime(ns, layer.id);
+            layer.start = Math.min(origEnd - 0.1, ns);
           } else {
-            layer.end = Math.min(project.duration, Math.max(origStart + 0.1, origEnd + dt));
+            let ne = Math.min(project.duration, Math.max(origStart + 0.1, origEnd + dt));
+            if (isMagnet) ne = snapTime(ne, layer.id);
+            layer.end = Math.max(origStart + 0.1, ne);
           }
           refreshTimeline();
-          renderFrame();
+          scheduleRender();
         };
         const onUp = () => {
           window.removeEventListener("mousemove", onMove);
@@ -492,18 +537,58 @@
     document.getElementById("durationDisplay").textContent = formatTimecode(project.duration);
   }
 
+  function snapTime(t, ignoreLayerId) {
+    const threshold = 10 / pxPerSec;
+    const targets = [0, currentTime, project.duration];
+    (project.markers || []).forEach((m) => targets.push(m.time));
+    project.layers.forEach((l) => {
+      if (l.id !== ignoreLayerId) {
+        targets.push(l.start, l.end);
+      }
+    });
+    let best = t;
+    let bestDist = threshold;
+    for (const tgt of targets) {
+      const d = Math.abs(t - tgt);
+      if (d < bestDist) {
+        bestDist = d;
+        best = tgt;
+      }
+    }
+    return best;
+  }
+
+  function addMarkerAtPlayhead() {
+    pushUndo();
+    project.markers = project.markers || [];
+    const existingIdx = project.markers.findIndex((m) => Math.abs(m.time - currentTime) < 0.05);
+    if (existingIdx >= 0) {
+      project.markers.splice(existingIdx, 1);
+    } else {
+      project.markers.push({ id: uid(), time: Number(currentTime.toFixed(3)), label: "Beat", color: "#38bdf8" });
+    }
+    refreshTimeline();
+  }
+
   function seekTo(sec) {
     currentTime = Math.max(0, Math.min(project.duration, sec));
     project.layers.forEach((l) => {
       if (l.type === "video" && mediaCache[l.mediaId]) {
         const vid = mediaCache[l.mediaId];
         const localT = Math.max(0, currentTime - l.start);
-        if (Math.abs(vid.currentTime - localT) > 0.04) vid.currentTime = localT;
+        const active = currentTime >= l.start && currentTime <= l.end;
+        if (isPlaying && active) {
+          if (vid.paused) vid.play().catch(() => {});
+          if (Math.abs(vid.currentTime - localT) > 0.28) vid.currentTime = localT;
+        } else {
+          if (!vid.paused) vid.pause();
+          if (Math.abs(vid.currentTime - localT) > 0.04) vid.currentTime = localT;
+        }
       }
     });
     updatePlayheadUI();
     refreshInspectorValues();
-    renderFrame();
+    scheduleRender();
   }
 
   function selectLayer(id) {
@@ -563,6 +648,8 @@
       document.getElementById("propFontWeight").value = layer.fontWeight || "600";
       document.getElementById("propLetterSpacing").value = layer.letterSpacing || 0;
       document.getElementById("propTextAlign").value = layer.textAlign || "center";
+      document.getElementById("propTextAnim").value = layer.textAnim || "none";
+      document.getElementById("propTextAnimDur").value = layer.textAnimDur ?? 1.0;
     } else if (layer.type === "camera") {
       document.getElementById("propCameraShake").value = layer.cameraShake || 0;
     }
@@ -627,12 +714,12 @@
         kfs.push({ time: localT, value: val, bezier: [0.42, 0, 0.58, 1] });
         kfs.sort((a, b) => a.time - b.time);
       }
-      refreshTimeline();
+      if (!vpDrag) refreshTimeline();
     } else {
       layer[prop] = val;
     }
     refreshInspectorValues();
-    renderFrame();
+    scheduleRender();
   }
 
   function toggleKeyframe(prop) {
@@ -777,10 +864,189 @@
         vid.muted = true;
         vid.playsInline = true;
         vid.src = item.dataUrl;
-        vid.onloadeddata = () => renderFrame();
+        vid.onloadeddata = () => scheduleRender();
+        vid.onseeked = () => scheduleRender();
         mediaCache[id] = vid;
       }
     });
+  }
+
+  function insertMotionAsset(assetType) {
+    pushUndo();
+    const dur = project.duration;
+    if (assetType === "lowerThird") {
+      const rigId = uid();
+      project.layers.unshift(
+        {
+          id: uid(),
+          name: "LT Title",
+          type: "text",
+          visible: true,
+          parentId: rigId,
+          start: 0,
+          end: dur,
+          x: 0,
+          y: 0,
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          opacity: 100,
+          text: "CREATOR NAME",
+          fontFamily: "'Arial Black', Impact, sans-serif",
+          fontSize: 48,
+          fontWeight: "800",
+          textColor: "#ffffff",
+          letterSpacing: 3,
+          textAlign: "center",
+          textAnim: "fadeUp",
+          textAnimDur: 0.7,
+          keyframes: {},
+        },
+        {
+          id: uid(),
+          name: "LT Bar",
+          type: "shape",
+          shapeType: "rect",
+          visible: true,
+          parentId: rigId,
+          start: 0,
+          end: dur,
+          width: 620,
+          height: 110,
+          cornerRadius: 16,
+          fill: "#141418",
+          stroke: "#e11d48",
+          strokeWidth: 4,
+          x: 0,
+          y: 0,
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          opacity: 95,
+          shadowBlur: 24,
+          shadowColor: "#e11d48",
+          transInType: "slideRight",
+          transInDur: 0.6,
+          transOutType: "slideLeft",
+          transOutDur: 0.5,
+          keyframes: {},
+        },
+        {
+          id: rigId,
+          name: "Lower Third Rig",
+          type: "null",
+          visible: true,
+          parentId: "",
+          start: 0,
+          end: dur,
+          x: 0,
+          y: Math.round(project.height * 0.28),
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          opacity: 100,
+          keyframes: {},
+        }
+      );
+    } else if (assetType === "neonRing") {
+      addLayer("shape", {
+        name: "Neon Pulse Ring",
+        shapeType: "circle",
+        width: 420,
+        height: 420,
+        fill: "",
+        stroke: "#e11d48",
+        strokeWidth: 10,
+        shadowBlur: 45,
+        shadowColor: "#e11d48",
+        keyframes: {
+          scaleX: [
+            { time: 0, value: 0.6, bezier: [0.34, 1.56, 0.64, 1] },
+            { time: 1.0, value: 1.15, bezier: [0.42, 0, 0.58, 1] },
+          ],
+          scaleY: [
+            { time: 0, value: 0.6, bezier: [0.34, 1.56, 0.64, 1] },
+            { time: 1.0, value: 1.15, bezier: [0.42, 0, 0.58, 1] },
+          ],
+        },
+      });
+      return;
+    } else if (assetType === "letterbox") {
+      const barH = Math.round(project.height * 0.11);
+      addLayer("shape", {
+        name: "Cinema Bar Top",
+        shapeType: "rect",
+        width: project.width + 20,
+        height: barH,
+        cornerRadius: 0,
+        fill: "#000000",
+        strokeWidth: 0,
+        y: -project.height / 2 + barH / 2,
+      });
+      addLayer("shape", {
+        name: "Cinema Bar Bottom",
+        shapeType: "rect",
+        width: project.width + 20,
+        height: barH,
+        cornerRadius: 0,
+        fill: "#000000",
+        strokeWidth: 0,
+        y: project.height / 2 - barH / 2,
+      });
+      return;
+    } else if (assetType === "hudTarget") {
+      addLayer("shape", {
+        name: "HUD Target",
+        shapeType: "polygon",
+        width: 340,
+        height: 340,
+        fill: "",
+        stroke: "#38bdf8",
+        strokeWidth: 5,
+        shadowBlur: 20,
+        shadowColor: "#38bdf8",
+        keyframes: {
+          rotation: [
+            { time: 0, value: 0, bezier: [0, 0, 1, 1] },
+            { time: dur, value: 180, bezier: [0, 0, 1, 1] },
+          ],
+        },
+      });
+      return;
+    } else if (assetType === "badgePill") {
+      addLayer("shape", {
+        name: "Badge Pill",
+        shapeType: "rect",
+        width: 360,
+        height: 90,
+        cornerRadius: 45,
+        fill: "#e11d48",
+        stroke: "#ffffff",
+        strokeWidth: 3,
+        transInType: "zoomIn",
+        transInDur: 0.4,
+      });
+      return;
+    } else if (assetType === "speedBurst") {
+      addLayer("shape", {
+        name: "Burst Star",
+        shapeType: "star",
+        width: 480,
+        height: 480,
+        fill: "#fbbf24",
+        strokeWidth: 0,
+        blendMode: "screen",
+        keyframes: {
+          rotation: [
+            { time: 0, value: 0, bezier: [0.16, 1, 0.3, 1] },
+            { time: dur, value: 90, bezier: [0.42, 0, 0.58, 1] },
+          ],
+        },
+      });
+      return;
+    }
+    selectedLayerId = project.layers[0]?.id || null;
+    refreshAll();
   }
 
   let lastTick = 0;
@@ -808,6 +1074,10 @@
     if (isPlaying) {
       lastTick = 0;
       requestAnimationFrame(tick);
+    } else {
+      Object.values(mediaCache).forEach((m) => {
+        if (m && typeof m.pause === "function") m.pause();
+      });
     }
   }
 
@@ -907,7 +1177,10 @@
   });
 
   window.addEventListener("mouseup", () => {
-    vpDrag = null;
+    if (vpDrag) {
+      vpDrag = null;
+      refreshTimeline();
+    }
   });
 
   overlayCanvas.addEventListener("wheel", (e) => {
@@ -1110,6 +1383,8 @@
       ["propFontWeight", "fontWeight", String],
       ["propLetterSpacing", "letterSpacing", parseFloat],
       ["propTextAlign", "textAlign", String],
+      ["propTextAnim", "textAnim", String],
+      ["propTextAnimDur", "textAnimDur", parseFloat],
       ["propCameraShake", "cameraShake", parseFloat],
       ["propFilterPreset", "filterPreset", String],
       ["propFilterIntensity", "filterIntensity", parseFloat],
@@ -1233,8 +1508,26 @@
       fitViewport();
     };
 
+    document.querySelectorAll(".asset-btn").forEach((btn) => {
+      btn.onclick = () => insertMotionAsset(btn.dataset.asset);
+    });
+
+    document.getElementById("btnMagnet").onclick = (e) => {
+      isMagnet = !isMagnet;
+      e.target.classList.toggle("active", isMagnet);
+    };
+    document.getElementById("btnAddMarker").onclick = addMarkerAtPlayhead;
+
+    document.getElementById("btnProjectHub").onclick = openProjectHub;
+    document.getElementById("btnHubEmpty").onclick = () => {
+      document.getElementById("projectHubModal").classList.add("hidden");
+    };
+    document.getElementById("btnHubNew").onclick = () => {
+      document.getElementById("projectHubModal").classList.add("hidden");
+      document.getElementById("newProjectModal").classList.remove("hidden");
+    };
+
     document.getElementById("btnSaveProject").onclick = saveProject;
-    document.getElementById("btnOpenProject").onclick = openProjectModal;
     document.getElementById("btnCloseOpen").onclick = () => {
       document.getElementById("openProjectModal").classList.add("hidden");
     };
@@ -1274,6 +1567,8 @@
         deleteSelected();
       } else if (e.key.toLowerCase() === "s") {
         splitSelected();
+      } else if (e.key.toLowerCase() === "m") {
+        addMarkerAtPlayhead();
       } else if (e.key === ",") {
         seekTo(currentTime - 1 / project.fps);
       } else if (e.key === ".") {
@@ -1334,19 +1629,34 @@
     setTimeout(() => (btn.textContent = "Save"), 1500);
   }
 
-  async function openProjectModal() {
-    const res = await fetch("/api/projects");
-    const data = await res.json();
-    const list = document.getElementById("openProjectList");
-    list.innerHTML = "";
-    if (!data.projects.length) {
-      list.innerHTML = `<p class="hint">Belum ada project tersimpan di Documents/MotionLite Projects.</p>`;
-    } else {
+  async function openProjectHub() {
+    const hub = document.getElementById("projectHubModal");
+    const grid = document.getElementById("hubProjectGrid");
+    hub.classList.remove("hidden");
+    grid.innerHTML = `<p class="hint">Memuat project...</p>`;
+    try {
+      const res = await fetch("/api/projects");
+      const data = await res.json();
+      grid.innerHTML = "";
+      if (!data.projects.length) {
+        grid.innerHTML = `<p class="hint">Belum ada project tersimpan. Klik <b>+ Create Project</b> atau <b>Kanvas Kosong</b> untuk mulai.</p>`;
+        return;
+      }
       data.projects.forEach((p) => {
-        const row = document.createElement("div");
-        row.className = "proj-row";
-        row.innerHTML = `<span>${p.name}</span><span class="hint">${p.filename}</span>`;
-        row.onclick = async () => {
+        const card = document.createElement("div");
+        card.className = "hub-card";
+        const dt = new Date(p.modified * 1000).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+        card.innerHTML = `
+          <div class="hub-card-title">${p.name}</div>
+          <div class="hub-card-meta">${p.width}×${p.height} • ${p.fps}fps • ${p.duration}s</div>
+          <div class="hub-card-meta">${p.layers} layers • ${dt}</div>
+          <div class="hub-card-btns">
+            <button class="btn btn-primary hub-open">Open</button>
+            <button class="btn btn-ghost hub-rename">Rename</button>
+            <button class="btn btn-ghost hub-del">Hapus</button>
+          </div>
+        `;
+        card.querySelector(".hub-open").onclick = async () => {
           const r = await fetch(`/api/project?name=${encodeURIComponent(p.filename)}`);
           const d = await r.json();
           if (d.project) {
@@ -1356,13 +1666,37 @@
             restoreMediaFromProject();
             refreshAll();
             fitViewport();
-            document.getElementById("openProjectModal").classList.add("hidden");
+            hub.classList.add("hidden");
           }
         };
-        list.appendChild(row);
+        card.querySelector(".hub-rename").onclick = async () => {
+          const newName = prompt("Nama project baru:", p.name);
+          if (!newName || newName.trim() === p.name) return;
+          await fetch("/api/project/rename", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filename: p.filename, newName: newName.trim() }),
+          });
+          openProjectHub();
+        };
+        card.querySelector(".hub-del").onclick = async () => {
+          if (!confirm(`Hapus project "${p.name}"?`)) return;
+          await fetch("/api/project/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filename: p.filename }),
+          });
+          openProjectHub();
+        };
+        grid.appendChild(card);
       });
+    } catch {
+      grid.innerHTML = `<p class="hint">Gagal memuat daftar project.</p>`;
     }
-    document.getElementById("openProjectModal").classList.remove("hidden");
+  }
+
+  async function openProjectModal() {
+    openProjectHub();
   }
 
   async function runExport() {
@@ -1467,6 +1801,7 @@
     bindUI();
     refreshAll();
     fitViewport();
+    openProjectHub();
     try {
       const r = await fetch("/api/health");
       const h = await r.json();

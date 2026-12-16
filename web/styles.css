@@ -652,3 +652,78 @@ html, body {
 }
 
 .hidden { display: none !important; }
+
+/* MOTION ASSETS */
+.asset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.asset-btn {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  border-radius: 5px;
+  padding: 5px 6px;
+  font-size: 11px;
+  cursor: pointer;
+  text-align: left;
+}
+.asset-btn:hover { border-color: var(--accent); background: var(--bg-hover); }
+
+/* TIMELINE MARKERS */
+.tl-marker-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  border-left: 1px dashed #38bdf8;
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* PROJECT HUB (CAPCUT STYLE) */
+.modal-hub {
+  width: 720px;
+  max-width: 92vw;
+  max-height: 82vh;
+}
+
+.hub-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+
+.hub-actions { display: flex; gap: 8px; }
+
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  max-height: 55vh;
+  padding-right: 4px;
+}
+
+.hub-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.12s;
+}
+.hub-card:hover { border-color: var(--accent); }
+.hub-card-title { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-card-meta { font-family: Consolas, monospace; font-size: 10px; color: var(--text-muted); }
+.hub-card-btns { display: flex; gap: 5px; margin-top: 4px; }
+.hub-card-btns .btn { flex: 1; padding: 4px 6px; font-size: 11px; text-align: center; }
+

@@ -17,8 +17,8 @@
           <span class="brand-tag">PRO</span>
         </div>
         <input id="projectNameInput" class="project-name-input" type="text" value="Untitled Motion" title="Nama Project" />
+        <button id="btnProjectHub" class="btn btn-ghost" title="Beranda Project (CapCut Hub)">🏠 Projects</button>
         <button id="btnNewProject" class="btn btn-ghost" title="Project Baru (Preset & FPS)">New</button>
-        <button id="btnOpenProject" class="btn btn-ghost" title="Buka Project (.mlproj)">Open</button>
         <button id="btnSaveProject" class="btn btn-ghost" title="Simpan Project (Ctrl+S)">Save</button>
       </div>
 
@@ -67,6 +67,18 @@
         </div>
 
         <div class="panel-header">
+          <span>✨ Motion Assets</span>
+        </div>
+        <div class="asset-grid">
+          <button class="asset-btn" data-asset="lowerThird">Lower Third</button>
+          <button class="asset-btn" data-asset="neonRing">Neon Ring</button>
+          <button class="asset-btn" data-asset="letterbox">Letterbox</button>
+          <button class="asset-btn" data-asset="hudTarget">HUD Target</button>
+          <button class="asset-btn" data-asset="badgePill">Badge Pill</button>
+          <button class="asset-btn" data-asset="speedBurst">Burst Star</button>
+        </div>
+
+        <div class="panel-header">
           <span>Layers</span>
           <div class="layer-actions-mini">
             <button id="btnLayerUp" class="mini-btn" title="Naikkan Layer">▲</button>
@@ -100,6 +112,8 @@
             <span id="durationDisplay" class="timecode muted">00:05:00</span>
           </div>
           <div class="transport-right">
+            <button id="btnMagnet" class="btn btn-ghost active" title="Toggle Magnet / Snap Timeline">🧲 Magnet</button>
+            <button id="btnAddMarker" class="btn btn-ghost" title="Tambah Marker di Playhead (M)">🚩 Marker</button>
             <button id="btnSplitLayer" class="btn btn-ghost" title="Split Layer di Playhead (S)">Split</button>
             <label class="inline-label">Zoom
               <input id="timelineZoom" type="range" min="40" max="240" value="110" />
@@ -224,13 +238,35 @@
               <div class="row-2">
                 <label>Font
                   <select id="propFontFamily" class="input-full">
-                    <option value="Inter, Segoe UI, sans-serif">Sans (Inter)</option>
-                    <option value="Georgia, serif">Serif (Georgia)</option>
-                    <option value="Consolas, monospace">Monospace</option>
-                    <option value="Impact, sans-serif">Impact Bold</option>
+                    <option value="Inter, Segoe UI, sans-serif">Sans (Inter / Segoe)</option>
+                    <option value="'Arial Black', Impact, sans-serif">Arial Black (Bold)</option>
+                    <option value="Impact, Haettenschweiler, sans-serif">Impact (Poster)</option>
+                    <option value="Georgia, serif">Georgia (Serif)</option>
+                    <option value="'Times New Roman', serif">Times New Roman</option>
+                    <option value="Consolas, monospace">Consolas (Mono)</option>
+                    <option value="'Courier New', monospace">Courier Typewriter</option>
+                    <option value="'Trebuchet MS', sans-serif">Trebuchet Clean</option>
+                    <option value="Verdana, sans-serif">Verdana Wide</option>
+                    <option value="'Brush Script MT', cursive">Brush Script</option>
+                    <option value="'Comic Sans MS', cursive">Comic Casual</option>
                   </select>
                 </label>
                 <label>Size <input id="propFontSize" type="number" min="8" max="400" class="num-input" /></label>
+              </div>
+              <div class="row-2">
+                <label>Text Animation
+                  <select id="propTextAnim" class="input-full">
+                    <option value="none">None</option>
+                    <option value="typewriter">Typewriter</option>
+                    <option value="popIn">Pop In (Bounce)</option>
+                    <option value="fadeUp">Fade Up</option>
+                    <option value="wave">Wave / Float</option>
+                    <option value="tracking">Tracking Expand</option>
+                    <option value="glitch">Glitch Reveal</option>
+                    <option value="neonFlicker">Neon Flicker</option>
+                  </select>
+                </label>
+                <label>Anim Dur (s) <input id="propTextAnimDur" type="number" min="0.1" max="10" step="0.1" class="num-input" /></label>
               </div>
               <div class="row-2">
                 <label>Color <input id="propTextColor" type="color" class="color-input" /></label>
@@ -486,6 +522,23 @@
         <button id="btnResetLayout" class="btn btn-ghost">Reset Ukuran</button>
         <button id="btnCloseTheme" class="btn btn-primary">Selesai</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CAPCUT-STYLE PROJECT HUB (STARTUP) -->
+  <div id="projectHubModal" class="modal">
+    <div class="modal-card modal-hub">
+      <div class="hub-header">
+        <div>
+          <h3>MotionLite Studio</h3>
+          <p class="hint">Kelola project kamu atau mulai kanvas hitam kosong baru.</p>
+        </div>
+        <div class="hub-actions">
+          <button id="btnHubEmpty" class="btn btn-ghost">Kanvas Kosong</button>
+          <button id="btnHubNew" class="btn btn-primary">+ Create Project</button>
+        </div>
+      </div>
+      <div id="hubProjectGrid" class="hub-grid"></div>
     </div>
   </div>
 
