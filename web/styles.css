@@ -328,7 +328,8 @@ html, body {
   color: var(--text-muted);
   cursor: pointer;
   font-weight: 600;
-  font-size: 11px;
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .tab-btn.active {

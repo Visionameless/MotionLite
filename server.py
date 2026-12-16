@@ -18,11 +18,13 @@ APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
 PROJECTS_DIR = Path.home() / "Documents" / "MotionLite Projects"
 ELEMENTS_DIR = Path.home() / "Documents" / "MotionLite Elements"
+MEDIA_DIR = PROJECTS_DIR / "_media"
 EXPORTS_DIR = Path.home() / "Videos" / "MotionLite Exports"
 EDGE_PROFILE_DIR = APP_DIR / "EdgeProfile"
 
 PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 ELEMENTS_DIR.mkdir(parents=True, exist_ok=True)
+MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 EXPORT_SESSIONS = {}
@@ -151,6 +153,52 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Project not found"}, 404)
                 return
             self._send_json({"project": json.loads(target.read_text(encoding="utf-8"))})
+            return
+
+        if path.startswith("/media/"):
+            fname = Path(urllib.parse.unquote(path[len("/media/"):])).name
+            target = (MEDIA_DIR / fname).resolve()
+            if not str(target).startswith(str(MEDIA_DIR.resolve())) or not target.is_file():
+                self.send_error(404, "Media not found")
+                return
+            size = target.stat().st_size
+            mime, _ = mimetypes.guess_type(str(target))
+            if not mime:
+                mime = "application/octet-stream"
+            range_hdr = self.headers.get("Range")
+            if range_hdr and range_hdr.startswith("bytes="):
+                parts = range_hdr[6:].split("-")
+                start = int(parts[0]) if parts[0] else 0
+                end = int(parts[1]) if len(parts) > 1 and parts[1] else size - 1
+                end = min(end, size - 1)
+                chunk_len = max(0, end - start + 1)
+                self.send_response(206)
+                self.send_header("Content-Type", mime)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.send_header("Content-Length", str(chunk_len))
+                self.end_headers()
+                with target.open("rb") as f:
+                    f.seek(start)
+                    rem = chunk_len
+                    while rem > 0:
+                        buf = f.read(min(65536, rem))
+                        if not buf:
+                            break
+                        self.wfile.write(buf)
+                        rem -= len(buf)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(size))
+            self.end_headers()
+            with target.open("rb") as f:
+                while True:
+                    buf = f.read(65536)
+                    if not buf:
+                        break
+                    self.wfile.write(buf)
             return
 
         if path == "/" or path == "":
@@ -283,6 +331,55 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(e)}, 500)
             return
 
+        if path == "/api/media/upload":
+            try:
+                qs = urllib.parse.parse_qs(parsed.query)
+                orig_name = Path(qs.get("name", ["media.mp4"])[0]).name
+                ext = Path(orig_name).suffix.lower() or ".mp4"
+                make_proxy = qs.get("proxy", ["1"])[0] == "1"
+                mid = uuid.uuid4().hex[:12]
+                orig_fname = f"{mid}_orig{ext}"
+                orig_path = MEDIA_DIR / orig_fname
+
+                length = int(self.headers.get("Content-Length", "0"))
+                with orig_path.open("wb") as f:
+                    rem = length
+                    while rem > 0:
+                        chunk = self.rfile.read(min(262144, rem))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        rem -= len(chunk)
+
+                proxy_url = None
+                ffmpeg_bin = find_ffmpeg()
+                is_video = ext in {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
+                if ffmpeg_bin and is_video and make_proxy:
+                    proxy_fname = f"{mid}_proxy.mp4"
+                    proxy_path = MEDIA_DIR / proxy_fname
+                    cmd = [
+                        ffmpeg_bin, "-y", "-i", str(orig_path),
+                        "-vf", "scale='min(640,iw)':-2",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                        "-g", "1", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "128k",
+                        str(proxy_path),
+                    ]
+                    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    if proc.returncode == 0 and proxy_path.exists():
+                        proxy_url = f"/media/{proxy_fname}"
+
+                self._send_json({
+                    "ok": True,
+                    "mediaId": mid,
+                    "origUrl": f"/media/{orig_fname}",
+                    "proxyUrl": proxy_url or f"/media/{orig_fname}",
+                    "origPath": str(orig_path),
+                })
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 500)
+            return
+
         if path == "/api/proxy":
             try:
                 ffmpeg_bin = find_ffmpeg()
@@ -389,16 +486,57 @@ class MotionLiteHandler(BaseHTTPRequestHandler):
                 out_file = EXPORTS_DIR / f"{safe_name}_{timestamp}.{ext}"
 
                 input_pattern = str(tmp_dir / "frame_%06d.png")
+                audio_tracks = payload.get("audioTracks", [])
+                valid_tracks = []
+                for tr in audio_tracks:
+                    p = tr.get("path", "")
+                    if p and Path(p).is_file():
+                        valid_tracks.append(tr)
+
                 if fmt == "mp4":
-                    cmd = [
-                        ffmpeg_bin, "-y",
-                        "-framerate", str(fps),
-                        "-i", input_pattern,
-                        "-c:v", "libx264",
-                        "-preset", "fast",
-                        "-pix_fmt", "yuv420p",
-                        "-movflags", "+faststart",
-                    ]
+                    cmd = [ffmpeg_bin, "-y", "-framerate", str(fps), "-i", input_pattern]
+                    for tr in valid_tracks:
+                        cmd += ["-i", tr["path"]]
+
+                    if valid_tracks:
+                        fc_parts = []
+                        mix_inputs = []
+                        for idx, tr in enumerate(valid_tracks):
+                            in_idx = idx + 1
+                            vol = max(0.0, min(2.0, float(tr.get("volume", 100)) / 100.0))
+                            spd = max(0.5, min(2.0, float(tr.get("speed", 1.0))))
+                            delay_ms = max(0, int(float(tr.get("start", 0)) * 1000))
+                            dur_s = max(0.1, float(tr.get("end", 5)) - float(tr.get("start", 0)))
+                            af = [f"atrim=0:{dur_s:.3f}", f"asetpts=PTS-STARTPTS", f"volume={vol:.2f}"]
+                            if abs(spd - 1.0) > 0.02:
+                                af.append(f"atempo={spd:.2f}")
+                            if tr.get("noiseReduce"):
+                                af.append("highpass=f=120,lowpass=f=8500")
+                            if tr.get("voiceEnhance"):
+                                af.append("equalizer=f=3000:t=q:w=1.5:g=4")
+                            vf = tr.get("voiceFilter", "none")
+                            if vf == "podcast":
+                                af.append("equalizer=f=180:t=q:w=1:g=4,equalizer=f=3500:t=q:w=1.5:g=3")
+                            elif vf == "radio":
+                                af.append("highpass=f=450,lowpass=f=3200")
+                            elif vf == "telephone":
+                                af.append("highpass=f=600,lowpass=f=2400")
+                            elif vf == "deep":
+                                af.append("equalizer=f=110:t=q:w=1:g=6")
+                            elif vf == "crisp":
+                                af.append("equalizer=f=6000:t=q:w=1.5:g=5")
+                            af.append(f"adelay={delay_ms}|{delay_ms}")
+                            lbl = f"a{idx}"
+                            fc_parts.append(f"[{in_idx}:a]{','.join(af)}[{lbl}]")
+                            mix_inputs.append(f"[{lbl}]")
+
+                        if len(mix_inputs) == 1:
+                            filter_complex = fc_parts[0].replace("[a0]", "[aout]")
+                        else:
+                            filter_complex = ";".join(fc_parts) + f";{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=longest:dropout_transition=0[aout]"
+                        cmd += ["-filter_complex", filter_complex, "-map", "0:v", "-map", "[aout]", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+
+                    cmd += ["-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
                     if sess.get("bitrate"):
                         cmd += ["-b:v", str(sess["bitrate"])]
                     else:

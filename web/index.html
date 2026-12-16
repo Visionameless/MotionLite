@@ -150,8 +150,9 @@
       <aside id="panelRight" class="panel panel-right">
         <div class="inspector-tabs">
           <button class="tab-btn active" data-tab="transform">Transform</button>
-          <button class="tab-btn" data-tab="style">Filter & FX</button>
-          <button class="tab-btn" data-tab="transition">Transition</button>
+          <button class="tab-btn" data-tab="content">Content</button>
+          <button class="tab-btn" data-tab="color">Color & Mask</button>
+          <button class="tab-btn" data-tab="fx">FX & Trans</button>
           <button class="tab-btn" data-tab="graph">Graph</button>
         </div>
 
@@ -245,8 +246,9 @@
             </div>
           </div>
 
-          <!-- TAB: FILTER & FX -->
-          <div id="tab-style" class="tab-pane">
+          <!-- TAB: CONTENT -->
+          <div id="tab-content" class="tab-pane">
+            <div id="contentEmptyHint" class="hint hidden">Layer ini tidak memiliki properti konten tambahan. Gunakan tab <b>Transform</b>, <b>Color & Mask</b>, atau <b>FX & Trans</b>.</div>
             <div id="shapeProps" class="sub-pane hidden">
               <div class="section-title">Shape</div>
               <div class="row-2">
@@ -382,7 +384,10 @@
               <p class="hint">Aktifkan Camera untuk menggerakkan seluruh scene seperti 2.5D camera rig di Alight Motion.</p>
               <label class="inline-row">Handheld Shake <input id="propCameraShake" type="number" min="0" max="50" step="0.5" class="num-input" /></label>
             </div>
+          </div>
 
+          <!-- TAB: COLOR & MASK -->
+          <div id="tab-color" class="tab-pane">
             <div class="section-title">CapCut Filter Preset</div>
             <div class="row-2">
               <label>Preset
@@ -400,17 +405,6 @@
                 </select>
               </label>
               <label>Intensity % <input id="propFilterIntensity" type="number" min="0" max="100" class="num-input" /></label>
-            </div>
-
-            <div class="section-title">Blur & Radial Blur</div>
-            <div class="kf-row" data-prop="blur">
-              <span class="prop-label">Gaussian (px)</span>
-              <input id="propBlur" type="number" min="0" max="100" step="0.5" class="num-input" />
-              <button class="kf-btn" data-kf="blur" title="Toggle Keyframe">◆</button>
-            </div>
-            <div class="row-2">
-              <label>Radial Blur (px) <input id="propRadialBlur" type="number" min="0" max="40" step="1" class="num-input" /></label>
-              <label>Dir Blur (px) <input id="propDirBlur" type="number" min="0" max="40" step="1" class="num-input" /></label>
             </div>
 
             <div class="section-title">Color Correction & HSL</div>
@@ -474,6 +468,20 @@
               <label>Similar <input id="propChromaSim" type="number" min="1" max="100" value="35" class="num-input" /></label>
               <label>Smooth <input id="propChromaSmooth" type="number" min="0" max="60" value="12" class="num-input" /></label>
             </div>
+          </div>
+
+          <!-- TAB: FX & TRANS -->
+          <div id="tab-fx" class="tab-pane">
+            <div class="section-title">Blur & Radial Blur</div>
+            <div class="kf-row" data-prop="blur">
+              <span class="prop-label">Gaussian (px)</span>
+              <input id="propBlur" type="number" min="0" max="100" step="0.5" class="num-input" />
+              <button class="kf-btn" data-kf="blur" title="Toggle Keyframe">◆</button>
+            </div>
+            <div class="row-2">
+              <label>Radial Blur (px) <input id="propRadialBlur" type="number" min="0" max="40" step="1" class="num-input" /></label>
+              <label>Dir Blur (px) <input id="propDirBlur" type="number" min="0" max="40" step="1" class="num-input" /></label>
+            </div>
 
             <div class="section-title">Glow & Shadow</div>
             <div class="row-2">
@@ -514,17 +522,13 @@
             </div>
             <div class="row-2">
               <label>Wave Warp <input id="propWaveAmp" type="number" min="0" max="50" step="1" class="num-input" /></label>
-              <label>Dir Blur (px) <input id="propDirBlur" type="number" min="0" max="40" step="1" class="num-input" /></label>
+              <label>Pixelate (px) <input id="propPixelate" type="number" min="0" max="60" step="1" class="num-input" /></label>
             </div>
             <div class="row-2">
               <label>Scanlines % <input id="propScanlines" type="number" min="0" max="100" step="5" class="num-input" /></label>
               <label>Invert % <input id="propInvert" type="number" min="0" max="100" step="5" class="num-input" /></label>
             </div>
-            <label class="inline-row">Pixelate / Mosaic (px) <input id="propPixelate" type="number" min="0" max="60" step="1" class="num-input" /></label>
-          </div>
 
-          <!-- TAB: TRANSITION -->
-          <div id="tab-transition" class="tab-pane">
             <div class="section-title">Transition In (Masuk)</div>
             <div class="field-group">
               <label>Efek Masuk</label>

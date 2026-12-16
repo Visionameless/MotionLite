@@ -779,6 +779,11 @@
     document.getElementById("cameraProps").classList.toggle("hidden", layer.type !== "camera");
     document.getElementById("audioProps").classList.toggle("hidden", layer.type !== "audio" && layer.type !== "video");
     document.getElementById("ccApplyAllRow").classList.toggle("hidden", !layer.isCC);
+    const contentHint = document.getElementById("contentEmptyHint");
+    if (contentHint) {
+      const hasContent = ["shape", "text", "camera", "audio", "video"].includes(layer.type);
+      contentHint.classList.toggle("hidden", hasContent);
+    }
 
     if (layer.type === "shape") {
       document.getElementById("propShapeType").value = layer.shapeType || "rect";
@@ -1058,22 +1063,26 @@
         mediaCache[id] = img;
         mediaCacheOriginal[id] = img;
       } else if (item.type === "audio") {
-        const aud = new Audio(item.dataUrl);
+        const aud = new Audio(item.origUrl || item.dataUrl);
         aud.preload = "auto";
         mediaCache[id] = aud;
       } else if (item.type === "video") {
         const prevVid = document.createElement("video");
-        prevVid.muted = true;
+        prevVid.muted = false;
+        prevVid.preload = "auto";
         prevVid.playsInline = true;
-        prevVid.src = item.proxyDataUrl || item.dataUrl;
+        prevVid.src = (isProxyMode && (item.proxyUrl || item.proxyDataUrl))
+          ? (item.proxyUrl || item.proxyDataUrl)
+          : (item.origUrl || item.dataUrl);
         prevVid.onloadeddata = () => scheduleRender();
         prevVid.onseeked = () => scheduleRender();
         mediaCache[id] = prevVid;
 
         const origVid = document.createElement("video");
         origVid.muted = true;
+        origVid.preload = "auto";
         origVid.playsInline = true;
-        origVid.src = item.dataUrl;
+        origVid.src = item.origUrl || item.dataUrl;
         mediaCacheOriginal[id] = origVid;
       }
     });
@@ -1418,17 +1427,28 @@
       const file = e.target.files[0];
       if (!file) return;
       e.target.value = "";
-      const dataUrl = await new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.readAsDataURL(file);
+      const pill = document.getElementById("ffmpegStatus");
+      pill.textContent = "Mengunggah Audio...";
+      const upRes = await fetch(`/api/media/upload?name=${encodeURIComponent(file.name)}&proxy=0`, {
+        method: "POST",
+        body: file,
       });
+      const upData = await upRes.json();
+      pill.textContent = "FFmpeg Ready";
+      if (!upData.ok) return;
+
       const mediaId = uid();
-      project.media[mediaId] = { type: "audio", dataUrl, name: file.name };
-      const aud = new Audio(dataUrl);
+      project.media[mediaId] = {
+        type: "audio",
+        origUrl: upData.origUrl,
+        origPath: upData.origPath,
+        name: file.name,
+      };
+      const aud = new Audio(upData.origUrl);
+      aud.preload = "auto";
       aud.onloadedmetadata = () => {
         mediaCache[mediaId] = aud;
-        const dur = Math.max(1, Math.min(120, Math.round(aud.duration * 10) / 10));
+        const dur = Math.max(1, Math.min(300, Math.round(aud.duration * 10) / 10));
         addLayer("audio", {
           name: "🎵 " + file.name,
           mediaId,
@@ -1529,47 +1549,68 @@
       if (!file) return;
       e.target.value = "";
       const pill = document.getElementById("ffmpegStatus");
-      const origDataUrl = await new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.readAsDataURL(file);
-      });
-
-      let proxyDataUrl = null;
-      if (isProxyMode) {
-        pill.textContent = "Membuat Proxy...";
-        try {
-          const res = await fetch("/api/proxy", { method: "POST", body: file });
-          const d = await res.json();
-          if (d.ok && d.dataUrl) proxyDataUrl = d.dataUrl;
-        } catch {}
-        pill.textContent = "FFmpeg Ready";
-      }
+      pill.textContent = isProxyMode ? "Membuat Proxy Video..." : "Mengunggah Video...";
+      let upData = null;
+      try {
+        const res = await fetch(`/api/media/upload?name=${encodeURIComponent(file.name)}&proxy=${isProxyMode ? 1 : 0}`, {
+          method: "POST",
+          body: file,
+        });
+        upData = await res.json();
+      } catch {}
+      pill.textContent = "FFmpeg Ready";
+      if (!upData || !upData.ok) return;
 
       const mediaId = uid();
-      project.media[mediaId] = { type: "video", dataUrl: origDataUrl, proxyDataUrl, name: file.name };
+      project.media[mediaId] = {
+        type: "video",
+        origUrl: upData.origUrl,
+        proxyUrl: upData.proxyUrl || null,
+        origPath: upData.origPath,
+        name: file.name,
+      };
 
       const origVid = document.createElement("video");
       origVid.muted = true;
+      origVid.preload = "auto";
       origVid.playsInline = true;
-      origVid.src = origDataUrl;
+      origVid.src = upData.origUrl;
       mediaCacheOriginal[mediaId] = origVid;
 
       const vid = document.createElement("video");
-      vid.muted = true;
+      vid.muted = false;
+      vid.preload = "auto";
       vid.playsInline = true;
+      let added = false;
       vid.onloadeddata = () => {
+        if (added) {
+          scheduleRender();
+          return;
+        }
+        added = true;
         mediaCache[mediaId] = vid;
-        const scaleFit = Math.min(900 / vid.videoWidth, 900 / vid.videoHeight, 1);
+        const scaleFit = Math.min(900 / (vid.videoWidth || 900), 900 / (vid.videoHeight || 900), 1);
+        const dur = Number.isFinite(vid.duration) && vid.duration > 0
+          ? Math.max(1, Math.min(300, Math.round(vid.duration * 10) / 10))
+          : 5;
         addLayer("video", {
           name: file.name,
           mediaId,
-          width: Math.round(vid.videoWidth * scaleFit),
-          height: Math.round(vid.videoHeight * scaleFit),
+          end: dur,
+          width: Math.round((vid.videoWidth || 1280) * scaleFit),
+          height: Math.round((vid.videoHeight || 720) * scaleFit),
+          audioVol: 100,
+          audioPitch: 0,
+          audioSpeed: 1,
+          voiceFilter: "none",
+          noiseReduce: false,
+          voiceEnhance: false,
         });
+        syncDurationToLongestLayer();
+        refreshAll();
       };
       vid.onseeked = () => scheduleRender();
-      vid.src = proxyDataUrl || origDataUrl;
+      vid.src = upData.proxyUrl || upData.origUrl;
     };
 
     document.getElementById("btnAddFont").onclick = () => {
@@ -2294,20 +2335,44 @@
 
     const exportMedia = Object.keys(mediaCacheOriginal).length ? mediaCacheOriginal : mediaCache;
 
+    // Ensure all original video elements have metadata/first frame loaded before export loop
+    for (const l of project.layers) {
+      if (l.type === "video" && exportMedia[l.mediaId]) {
+        const vid = exportMedia[l.mediaId];
+        vid.pause();
+        if (vid.readyState < 2) {
+          await new Promise((r) => {
+            const onReady = () => {
+              vid.removeEventListener("loadeddata", onReady);
+              r();
+            };
+            vid.addEventListener("loadeddata", onReady);
+            setTimeout(onReady, 4000);
+          });
+        }
+      }
+    }
+
     for (let i = 0; i < totalFrames; i++) {
       const t = i / project.fps;
       for (const l of project.layers) {
-        if (l.type === "video" && exportMedia[l.mediaId]) {
+        if (l.type === "video" && l.visible !== false && t >= l.start - 0.05 && t <= l.end + 0.05 && exportMedia[l.mediaId]) {
           const vid = exportMedia[l.mediaId];
-          vid.currentTime = Math.max(0, t - l.start);
-          await new Promise((r) => {
-            const done = () => {
-              vid.removeEventListener("seeked", done);
-              r();
-            };
-            vid.addEventListener("seeked", done);
-            setTimeout(done, 150);
-          });
+          const targetT = Math.max(0, (t - l.start) * (l.audioSpeed || 1));
+          if (Math.abs(vid.currentTime - targetT) > 0.002) {
+            await new Promise((r) => {
+              let settled = false;
+              const done = () => {
+                if (settled) return;
+                settled = true;
+                vid.removeEventListener("seeked", done);
+                r();
+              };
+              vid.addEventListener("seeked", done);
+              vid.currentTime = targetT;
+              setTimeout(done, 2500);
+            });
+          }
         }
       }
 
@@ -2323,11 +2388,30 @@
       progText.textContent = `Merender frame ${i + 1} / ${totalFrames} (${pct}%)`;
     }
 
-    progText.textContent = "Mengompresi video via FFmpeg...";
+    const audioTracks = [];
+    project.layers.forEach((l) => {
+      if ((l.type === "audio" || l.type === "video") && l.visible !== false && (l.audioVol ?? 100) > 0) {
+        const m = project.media[l.mediaId];
+        if (m && m.origPath) {
+          audioTracks.push({
+            path: m.origPath,
+            start: l.start || 0,
+            end: l.end || project.duration,
+            volume: l.audioVol ?? 100,
+            speed: l.audioSpeed ?? 1,
+            noiseReduce: !!l.noiseReduce,
+            voiceEnhance: !!l.voiceEnhance,
+            voiceFilter: l.voiceFilter || "none",
+          });
+        }
+      }
+    });
+
+    progText.textContent = "Mengompresi video & audio via FFmpeg...";
     const finRes = await fetch("/api/export/finish", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId }),
+      body: JSON.stringify({ sessionId, audioTracks }),
     });
     const finData = await finRes.json();
     btnStart.disabled = false;
